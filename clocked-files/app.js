@@ -111,11 +111,14 @@ onAuthStateChanged(auth, async user => {
   start();
 });
 
+const DIAL = `<svg class="dial" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="6"/>${Array.from({ length: 12 }, (_, i) => `<line x1="60" y1="12" x2="60" y2="${i % 3 ? 18 : 24}" stroke="currentColor" stroke-width="${i % 3 ? 3 : 5}" transform="rotate(${i * 30} 60 60)"/>`).join("")}<line class="hand" x1="60" y1="60" x2="60" y2="20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="60" r="6" fill="currentColor"/></svg>`;
+
 function signIn() {
   $("#dayTag").textContent = "";
-  app.innerHTML = `<h1>One quiz a day.<br>At a random time.</h1>
-  <p class="lead">When the drop lands, you have 5 minutes. Twenty questions, sixty seconds, then a selfie. Beat your friends and climb from Second to Century.</p>
-  <button class="btn" id="g">Continue with Google</button><p class="err" id="e"></p>`;
+  app.innerHTML = `<section class="hero">${DIAL}<p class="kicker">Once a day. No warning.</p><h1>Nobody knows when.<br>Everybody plays.</h1></section>
+  <p class="lead big">Your phone goes off. You have <b>5 minutes</b> to show up, <b>60 seconds</b> to answer <b>20 questions</b>, and <b>one selfie</b> to prove it was you. Then everyone sees who’s sharpest.</p>
+  <button class="btn go" id="g">Continue with Google</button><p class="err" id="e"></p>
+  <ol class="steps"><li><b>01</b><div><strong>The drop</strong><span>A random moment between 3 and 10 pm. Same time for everyone.</span></div></li><li><b>02</b><div><strong>The sprint</strong><span>20 questions against the clock. One shot. No do-overs.</span></div></li><li><b>03</b><div><strong>The proof</strong><span>Snap a selfie, see your friends’ scores, climb from Second to Century.</span></div></li></ol>`;
   $("#g").onclick = async () => {
     const p = new GoogleAuthProvider();
     try { await signInWithPopup(auth, p); }
@@ -125,7 +128,7 @@ function signIn() {
 
 function setup(user) {
   let photo = "";
-  app.innerHTML = `<h1>Make your profile.</h1><p class="lead">Friends find you by your username.</p>
+  app.innerHTML = `<h1>Who’s playing?</h1><p class="lead">Pick a name your friends will recognise. Your username is how they find you.</p>
   <div style="margin-top:24px" class="row"><span id="pv">${avatar({ name: user.displayName }, true)}</span><button class="btn line small" id="ph">Add photo</button></div>
   <label for="nm">Name</label><input type="text" id="nm" maxlength="30" value="${esc(user.displayName || "")}">
   <label for="un">Username</label><input type="text" id="un" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="3–20 letters, numbers or _">
@@ -191,9 +194,11 @@ async function todayTab() {
     if (mine.exists()) return results(D, mine.data());
   }
   if (D.num < 1 || now < D.drop) {
-    app.innerHTML = `<h1>No drop yet.</h1><p class="lead">${D.num < 1 ? "The first drop lands on launch day, at a random time between 15:00 and 22:00." : "Today’s drop lands at a random time. When it does, you have 5 minutes to play on time."}</p>
-    <ul class="rules"><li><b>1</b><span>Everyone gets the same ${NQ} questions at the same moment.</span></li><li><b>2</b><span>${GAME.seconds} seconds to answer as many as you can. One go only.</span></li><li><b>3</b><span>Then one selfie, no retakes.</span></li><li><b>4</b><span>Friends’ results unlock once you’ve played and the window has closed.</span></li></ul>
-    <div id="pushSlot"></div><button class="btn line" id="prac">Practice round</button><p class="note">Practice doesn’t count for points.</p>`;
+    app.innerHTML = `<section class="hero dark">${DIAL}<p class="kicker">${D.num < 1 ? "Drop 1 lands tomorrow" : `Drop ${D.num} is coming`}</p><h1>Not yet.<br>Stay ready.</h1></section>
+    <p class="lead big">${D.num < 1 ? "The very first drop lands tomorrow, somewhere between 3 and 10 pm. Nobody knows the exact minute. Not even us." : "Today’s drop is hiding somewhere between 3 and 10 pm. When your phone buzzes, you’ve got 5 minutes."}</p>
+    <div id="pushSlot"></div>
+    <ol class="steps"><li><b>01</b><div><strong>Same questions, same moment</strong><span>Everyone gets the exact same ${NQ} at the exact same time.</span></div></li><li><b>02</b><div><strong>${GAME.seconds} seconds. One shot.</strong><span>Every right answer counts. If it’s a tie, the faster player wins.</span></div></li><li><b>03</b><div><strong>Selfie or it didn’t happen</strong><span>One photo, no retakes. Friends’ results unlock when the window closes.</span></div></li></ol>
+    <button class="btn line" id="prac">Warm up with a practice round</button><p class="note">Practice rounds don’t count. Use them to get fast.</p>`;
     $("#prac").onclick = () => play(practiceSet(), null);
     pushBlock($("#pushSlot"));
     if (D.num >= 1) ticker = setInterval(() => { if (Date.now() >= D.drop && !S.busy && S.tab === "today") render(); }, 5000);
@@ -201,9 +206,9 @@ async function todayTab() {
   }
   const late = now > D.close;
   app.innerHTML = (late
-    ? `<h1>You missed the drop.</h1><p class="lead">It landed at ${clock(D.drop)}. You can still play today, but you’re marked late and lose the on-time bonus.</p>`
-    : `<h1>The drop is live.</h1><p class="lead">Time left to play on time</p><div class="num red" id="cd">${fmt(D.close - now)}</div>`)
-    + `<button class="btn" id="go">${late ? "Play late" : "Start"}</button><p class="note">${NQ} questions, ${GAME.seconds} seconds, one go only.</p>`;
+    ? `<section class="hero dark">${DIAL}<p class="kicker">Dropped at ${clock(D.drop)}</p><h1>You missed it.</h1></section><p class="lead big">You can still play today, but your card will say <b>late</b> for everyone to see, and you lose the on-time bonus.</p>`
+    : `<section class="hero live">${DIAL}<p class="kicker">Drop ${D.num} is live</p><h1>Go. Go. Go.</h1><div class="num" id="cd">${fmt(D.close - now)}</div><p class="sub">left to play on time</p></section>`)
+    + `<button class="btn go" id="go">${late ? "Play anyway" : "Start the clock"}</button><p class="note">${NQ} questions. ${GAME.seconds} seconds. One go. No pausing.</p>`;
   $("#go").onclick = () => play(questionsFor(D.num), D);
   if (!late) ticker = setInterval(() => { const l = D.close - Date.now(); if (l <= 0) return render(); const c = $("#cd"); if (c) c.textContent = fmt(l); }, 500);
 }
@@ -243,8 +248,8 @@ function play(qs, D) {
 }
 
 function selfie(r, D) {
-  app.innerHTML = `<p class="lead" style="margin-top:32px">${r.practice ? "Practice score" : "Your score"}</p><div class="num">${r.score}<span class="mute">/${NQ}</span></div>
-  <p class="lead">${r.secs} seconds${r.points != null ? ` · +${r.points} points` : ""}. Now one selfie, no retakes.</p>
+  app.innerHTML = `<section class="hero dark"><p class="kicker">${r.practice ? "Practice round" : "You clocked"}</p><div class="num">${r.score}<span class="mute">/${NQ}</span></div><p class="sub">${r.secs} seconds${r.points != null ? ` · +${r.points} points` : ""}</p></section>
+  <p class="lead big">${r.score >= 18 ? "Ridiculous." : r.score >= 14 ? "Sharp." : r.score >= 10 ? "Not bad." : "Rough one."} Now prove it was you. One selfie, no retakes.</p>
   <div class="shot">Front camera</div><button class="btn" id="snap">Take selfie</button><button class="btn line" id="skip">${r.practice ? "Skip" : "Post without a photo"}</button><p class="err" id="e"></p>`;
   $("#skip").onclick = async () => {
     if (!D) { S.busy = false; return render(); }
@@ -274,9 +279,9 @@ async function results(D, mine) {
   const waiting = S.friends.filter(u => !posts.some(p => p.uid === u));
   const post = (p, k) => { const who = S.people[p.uid] || {}; return `<article class="post"><div class="row">${avatar(who)}<div class="who" style="flex:1"><b>${k + 1}. ${esc(who.name)}${p.uid === S.uid ? " (you)" : ""}</b><span class="mute">${esc(tierFor(who.points).name)} · ${p.late ? `<span class="red">${p.lateMin} min late</span>` : "on time"}</span></div><div class="val" style="font-weight:700;text-align:right">${p.score}/${NQ}<small class="mute" style="display:block;font-weight:500">${p.secs}s</small></div></div>
     ${safeImg(p.selfie) ? `<div class="shot"><img src="${safeImg(p.selfie)}" alt="${esc(who.name)}’s selfie"></div>` : ""}</article>`; };
-  app.innerHTML = `<h1>${mine.score}/${NQ}</h1><p class="lead">${mine.secs} seconds, ${mine.late ? `${mine.lateMin} min late` : "on time"}, +${mine.points} points.</p>
+  app.innerHTML = `<section class="hero dark"><p class="kicker">Drop ${D.num} · ${mine.late ? `${mine.lateMin} min late` : "on time"}</p><div class="num">${mine.score}<span class="mute">/${NQ}</span></div><p class="sub">${mine.secs} seconds · +${mine.points} points</p></section>
   <button class="btn line" id="card">Make share card</button>
-  <h2>Today</h2>${open ? `<p class="lead">Friends’ results unlock at ${clock(D.close)}, when the window closes.</p>` : !S.friends.length ? `<p class="lead">Add friends to see their results here.</p>` : all.map(post).join("")}
+  <h2>Today</h2>${open ? `<p class="lead">Everyone’s still playing. Results unlock at <b>${clock(D.close)}</b>.</p>` : !S.friends.length ? `<p class="lead">Nobody to beat yet. Add friends from the Friends tab and this becomes a leaderboard.</p>` : all.map(post).join("")}
   ${!open && waiting.length ? `<p class="note">Not played yet: ${waiting.map(u => esc(S.people[u]?.name || "Someone")).join(", ")}</p>` : ""}`;
   $("#card").onclick = () => showCard(mine, mine.selfie, D);
   if (open) ticker = setInterval(() => { if (Date.now() >= D.close && !S.busy && S.tab === "today") render(); }, 5000);
@@ -310,12 +315,12 @@ function showCard(r, shot, D) {
 function friendsTab() {
   const ranked = [S.uid, ...S.friends].map(u => S.people[u]).filter(Boolean).sort((a, b) => (b.points || 0) - (a.points || 0));
   const person = (p, right) => `<li>${avatar(p)}<div class="who"><b>${esc(p.name)}${p.uid === S.uid ? " (you)" : ""}</b><span>@${esc(p.username)} · ${esc(tierFor(p.points).name)}</span></div>${right}</li>`;
-  app.innerHTML = `<h1>Friends</h1>
+  app.innerHTML = `<h1>Your rivals</h1><p class="lead">Add people by username. The more friends, the better the bragging.</p>
   <label for="find">Add a friend by username</label><div class="row"><input type="text" id="find" autocapitalize="none" autocomplete="off" placeholder="username"><button class="btn small" id="add" style="min-height:50px">Add</button></div><p class="err" id="e"></p>
   ${S.requestsIn.length ? `<h2>Requests</h2><ul class="list">${S.requestsIn.filter(u => S.people[u]).map(u => person(S.people[u], `<div class="row"><button class="btn small" data-acc="${esc(u)}">Accept</button><button class="btn line small" data-dec="${esc(u)}">Decline</button></div>`)).join("")}</ul>` : ""}
-  <h2>Leaderboard</h2><p class="note" style="margin:0 0 8px">Total points, all time.</p>
+  <h2>All-time leaderboard</h2><p class="note" style="margin:0 0 8px">Every drop adds up. Nobody ever drops down.</p>
   <ul class="list">${ranked.map((p, k) => person(p, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`).replace("<li>", `<li><span class="rank">${k + 1}</span>`)).join("")}</ul>
-  ${!S.friends.length ? `<p class="note">No friends yet. Share your username: @${esc(S.me?.username)}</p>` : ""}
+  ${!S.friends.length ? `<p class="note">No rivals yet. Send friends your username: <b>@${esc(S.me?.username)}</b></p>` : ""}
   ${S.requestsOut.length ? `<h2>Sent</h2><ul class="list">${S.requestsOut.filter(u => S.people[u]).map(u => person(S.people[u], `<button class="btn line small" data-can="${esc(u)}">Cancel</button>`)).join("")}</ul>` : ""}`;
   $("#add").onclick = addFriend;
   $("#find").onkeydown = e => { if (e.key === "Enter") addFriend(); };
@@ -355,9 +360,9 @@ function profileTab() {
   const me = S.me; if (!me) return;
   const t = tierFor(me.points || 0);
   app.innerHTML = `<div style="margin-top:32px" class="row">${avatar(me, true)}<div><h1 style="margin:0">${esc(me.name)}</h1><p class="lead">@${esc(me.username)}</p></div></div>
-  <div class="stats"><div><b>${esc(t.name)}</b><span>Tier</span></div><div><b>${(me.points || 0).toLocaleString("en")}</b><span>Points</span></div><div><b>${me.played || 0}</b><span>Drops played</span></div></div>
+  <section class="hero dark rankhero"><p class="kicker">Your rank</p><h1>${esc(t.name)}</h1></section><div class="stats"><div><b>${t.next ? esc(t.next.name) : "Top"}</b><span>Next tier</span></div><div><b>${(me.points || 0).toLocaleString("en")}</b><span>Points</span></div><div><b>${me.played || 0}</b><span>Drops played</span></div></div>
   ${t.next ? `<div class="meter"><span style="width:${Math.round(t.progress * 100)}%"></span></div><p class="note" style="margin:0">${(t.next.min - (me.points || 0)).toLocaleString("en")} points to ${esc(t.next.name)}</p>` : `<p class="note">Top tier reached.</p>`}
-  <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}<small>points</small></div></li>`).join("")}</ul>
+  <h2>The ladder</h2><p class="note" style="margin:0 0 8px">Climb from a Second to a Century.</p><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}<small>points</small></div></li>`).join("")}</ul>
   <p class="note">Each drop: 10 points per correct answer, 20 for playing on time, 50 for a perfect ${NQ}/${NQ}.</p>
   <div id="pushSlot"></div><button class="btn line" id="ph">Change photo</button><button class="btn line" id="out">Sign out</button><p class="err" id="e"></p>`;
   pushBlock($("#pushSlot"));
