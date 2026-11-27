@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111113">
+<title>Clocked</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Clocked">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0f);--ink:light-dark(#111113,#ededee);--mute:light-dark(#6e6e73,#9a9aa0);--line:light-dark(#e4e4e7,#2a2a2e);--field:light-dark(#f4f4f5,#18181b);--red:#d7261e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Inter Tight",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.wrap{max-width:520px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(96px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:12px;font-weight:600}
+.top small{font-weight:500;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(32px,8.5vw,44px);line-height:1.05;font-weight:800;letter-spacing:-.035em;margin:32px 0 12px;text-wrap:balance}
+h2{font-size:20px;font-weight:700;letter-spacing:-.02em;margin:32px 0 8px}
+.lead{color:var(--mute);font-size:17px;margin:0;max-width:40ch}
+.num{font-size:clamp(56px,17vw,88px);font-weight:800;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums;margin:24px 0 4px}
+.red{color:var(--red)}.mute{color:var(--mute)}
+.rules{margin:28px 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.rules li{display:grid;grid-template-columns:2.2em 1fr;padding:14px 0;border-bottom:1px solid var(--line)}
+.rules b{color:var(--mute);font-weight:500}
+.btn{display:block;width:100%;min-height:54px;border:0;border-radius:10px;font:600 17px "Inter Tight",sans-serif;cursor:pointer;margin-top:12px;background:var(--ink);color:var(--bg)}
+.btn.line{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.small{display:inline-block;width:auto;min-height:40px;padding:0 16px;font-size:15px;margin:0}
+.btn:disabled{opacity:.5}
+.btn:focus-visible,.opt:focus-visible,input:focus-visible,.tab:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.note{color:var(--mute);font-size:14px;margin:12px 0 0}
+.err{color:var(--red);font-size:14px;margin:10px 0 0;min-height:1.2em}
+.bar{height:3px;background:var(--line);margin:20px 0 10px}
+.bar span{display:block;height:100%;background:var(--red);width:100%;transition:width .2s linear}
+.qhead{display:flex;justify-content:space-between;font-size:14px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums}
+.q{font-size:clamp(24px,6.4vw,30px);font-weight:600;line-height:1.2;letter-spacing:-.02em;margin:28px 0;min-height:3.6em;text-wrap:balance}
+.opts{display:grid;gap:8px}
+.opt{min-height:56px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:500 17px/1.25 "Inter Tight",sans-serif;padding:12px 16px;cursor:pointer;display:grid;grid-template-columns:1.6em 1fr;align-items:center}
+.opt i{font-style:normal;color:var(--mute);font-size:14px}
+@media(hover:hover){.opt:hover{border-color:var(--ink)}}
+.opt.right{border-color:var(--ink);background:var(--ink);color:var(--bg)}.opt.right i{color:var(--bg)}
+.opt.wrong{border-color:var(--red);color:var(--red)}
+label{display:block;font-size:14px;font-weight:500;color:var(--mute);margin:18px 0 6px}
+input[type=text]{width:100%;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:500 16px "Inter Tight",sans-serif;padding:0 14px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.row{display:flex;gap:10px;align-items:center}
+.av{width:44px;height:44px;border-radius:50%;object-fit:cover;background:var(--field);display:grid;place-items:center;font-weight:700;color:var(--mute);flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.av.big{width:112px;height:112px;font-size:36px}
+.list{border-top:1px solid var(--line);margin:8px 0 0;padding:0;list-style:none}
+.list li{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.list .who{flex:1}.list .who b{display:block;font-weight:600}.list .who span{font-size:14px;color:var(--mute)}
+.list .val{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.list .val small{display:block;font-weight:500;color:var(--mute);font-size:13px}
+.rank{width:1.6em;color:var(--mute);font-variant-numeric:tabular-nums;font-weight:500}
+.post{border-top:1px solid var(--line);padding:16px 0}
+.post .who b,.post .who span{display:block}.post .who span{font-size:14px}
+.post .shot{margin-top:12px;border-radius:12px;overflow:hidden;aspect-ratio:4/5;background:var(--field);display:grid;place-items:center;color:var(--mute)}
+.post .shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot{margin-top:24px;border-radius:12px;overflow:hidden;background:var(--field);aspect-ratio:4/5;display:grid;place-items:center;color:var(--mute);font-size:15px}
+.card{width:100%;border-radius:12px;display:block;margin-top:24px;border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:24px}
+.stats div{padding:14px 0}.stats div+div{border-left:1px solid var(--line);padding-left:14px}
+.stats b{display:block;font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--mute)}
+.tier{display:inline-block;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:2px 10px;color:var(--ink)}
+.meter{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0 6px}
+.meter span{display:block;height:100%;background:var(--ink)}
+.ladder li.on b{color:var(--red)}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+.tabs div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:520px}
+.tab{min-height:60px;border:0;background:none;color:var(--mute);font:600 15px "Inter Tight",sans-serif;cursor:pointer;position:relative}
+.tab.on{color:var(--ink)}.tab.on::before{content:"";position:absolute;top:-1px;left:30%;right:30%;height:2px;background:var(--red)}
+.tab .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:6px;vertical-align:2px}
+.hidden{display:none!important}
+.push{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:24px}.push p{margin:0;color:var(--mute);font-size:15px}.push .btn{margin-top:12px}
+.center{min-height:60vh;display:grid;place-items:center;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span>Clocked</span><small id="dayTag"></small></div>
+  <main id="app" aria-live="polite"><div class="center">Loading…</div></main>
+</div>
+<nav class="tabs hidden" id="tabs"><div>
+  <button class="tab" data-tab="today">Today</button>
+  <button class="tab" data-tab="friends">Friends<span class="dot hidden" id="reqDot"></span></button>
+  <button class="tab" data-tab="profile">Profile</button>
+</div></nav>
+<input type="file" id="cam" accept="image/*" capture="user">
+<input type="file" id="pic" accept="image/*">
+<script type="module" src="./app.js"></script>
+</body>
+</html>
