@@ -197,7 +197,7 @@ async function todayTab() {
     app.innerHTML = `<section class="hero dark">${DIAL}<p class="kicker">${D.num < 1 ? "Drop 1 lands tomorrow" : `Drop ${D.num} is coming`}</p><h1>Not yet.<br>Stay ready.</h1></section>
     <p class="lead big">${D.num < 1 ? "The very first drop lands tomorrow, somewhere between 3 and 10 pm. Nobody knows the exact minute. Not even us." : "Today’s drop is hiding somewhere between 3 and 10 pm. When your phone buzzes, you’ve got 5 minutes."}</p>
     <div id="pushSlot"></div>
-    <ol class="steps"><li><b>01</b><div><strong>Same questions, same moment</strong><span>Everyone gets the exact same ${NQ} at the exact same time.</span></div></li><li><b>02</b><div><strong>${GAME.seconds} seconds. One shot.</strong><span>Every right answer counts. If it’s a tie, the faster player wins.</span></div></li><li><b>03</b><div><strong>Selfie or it didn’t happen</strong><span>One photo, no retakes. Friends’ results unlock when the window closes.</span></div></li></ol>
+    <ul class="facts"><li><strong>Same questions, same moment</strong><span>Everyone gets the exact same ${NQ} at the exact same time.</span></li><li><strong>${GAME.seconds} seconds. One shot.</strong><span>Every right answer counts. If it’s a tie, the faster player wins.</span></li><li><strong>Selfie or it didn’t happen</strong><span>One photo, no retakes. Friends’ results unlock when the window closes.</span></li></ul>
     <button class="btn line" id="prac">Warm up with a practice round</button><p class="note">Practice rounds don’t count. Use them to get fast.</p>`;
     $("#prac").onclick = () => play(practiceSet(), null);
     pushBlock($("#pushSlot"));
