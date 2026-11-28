@@ -348,7 +348,7 @@ const endDrag = () => {
     return;
   }
   if (d.seg) {
-    const modes = ["friends", "country", "world"], next = modes[modes.indexOf(S.board) + d.seg];
+    const modes = ["friends", "country", "unis", "world"], next = modes[modes.indexOf(S.board) + d.seg];
     if (next) app.querySelector(`.seg-b[data-m="${next}"]`)?.click();
     return;
   }
@@ -531,7 +531,7 @@ function personRow(p, k, right) {
 }
 function boardTab() {
   const me = S.me || {};
-  const seg = ["friends", "country", "world"].map(m => `<button class="seg-b${m === S.board ? " on" : ""}" data-m="${m}" role="tab">${m === "friends" ? "Friends" : m === "country" ? (me.country ? esc(me.country) : "Country") : "World"}</button>`).join("");
+  const seg = ["friends", "country", "unis", "world"].map(m => `<button class="seg-b${m === S.board ? " on" : ""}" data-m="${m}" role="tab">${m === "friends" ? "Friends" : m === "country" ? (me.country ? esc(me.country) : "Country") : m === "unis" ? "Unis" : "World"}</button>`).join("");
   app.innerHTML = `<h1>Leaderboard</h1>
   <section class="hero space board"><canvas class="globe" id="gl" aria-label="Globe showing the selected region"></canvas></section>
   <div class="seg" role="tablist">${seg}</div>
@@ -570,6 +570,17 @@ async function loadBoard() {
       const snap = await getDocs(query(collection(db, "users"), where("country", "==", me.country), limit(300)));
       rows = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.points || 0) - (a.points || 0));
       sub = "";
+    } else if (mode === "unis") {
+      const unis = await uniRanking();
+      if (S.tab !== "board" || S.board !== mode || !$("#lb")) return;
+      globe?.showWorld([...new Set(unis.map(u => u.country).filter(Boolean))]);
+      $("#sub").hidden = true;
+      const mine = me.uni;
+      $("#lb").innerHTML = unis.length ? unis.slice(0, 100).map((u, k) => `<li data-uni="${esc(u.id)}" class="${u.id === mine ? "me" : ""}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="rank">${k + 1}</span><span class="av sq">${esc(monogram(u.name))}</span><div class="who"><b>${esc(u.name)}</b><span>${esc(u.country)} · ${u.players} ${u.players === 1 ? "player" : "players"}</span></div><div class="val">${Math.round(u.score).toLocaleString("en")}<small>score</small></div></li>`).join("") : `<p class="sub">No universities yet</p>`;
+      $("#extra").innerHTML = mine ? "" : `<button class="btn primary" id="addUni">Add your university</button>`;
+      if ($("#addUni")) $("#addUni").onclick = () => push({ pick: "uni" });
+      $("#lb").querySelectorAll("li[data-uni]").forEach(li => { li.classList.add("tap"); li.onclick = () => push({ uni: li.dataset.uni }); });
+      return;
     } else {
       globe?.showWorld();
       const snap = await getDocs(query(collection(db, "users"), orderBy("points", "desc"), limit(50)));
@@ -674,6 +685,9 @@ function back() { if (S.view.length) animateTo("pop", -1, () => { S.view.pop(); 
 const backBtn = () => `<button class="backbtn" id="bk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button>`;
 async function userPage(v) {
   if (v.settings) return settingsPage();
+  if (v.pick === "uni") return uniPicker();
+  if (v.pick === "school") return schoolPicker();
+  if (v.uni) return uniPage(v);
   const uid = v.uid;
   app.innerHTML = `${backBtn()}<div id="up"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
   $("#bk").onclick = back;
@@ -712,9 +726,122 @@ async function userPage(v) {
   } catch (e) { if ($("#up")) $("#up").innerHTML = `<p class="note">Couldn’t load this profile. Please try again.</p>`; }
 }
 
+/* ---------- Universities (world list) and schools (added by players) ---------- */
+const UNI_URL = "https://cdn.jsdelivr.net/gh/Hipo/university-domains-list@master/world_universities_and_domains.json";
+let uniList = null;
+const fold = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const monogram = n => String(n || "?").replace(/\b(of|the|and|for|de|du|la|le|des|der|di)\b/gi, "").split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+async function loadUnis() {
+  if (uniList) return uniList;
+  const raw = await fetch(UNI_URL).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const seen = new Set();
+  uniList = raw.map(u => {
+    const dom = String((u.domains || [])[0] || "").toLowerCase().replace(/[^a-z0-9.-]/g, "");
+    const id = "u_" + (dom || fold(u.name).replace(/[^a-z0-9]+/g, "-")).slice(0, 90);
+    return { id, name: u.name, country: u.country || "", key: fold(u.name) + " " + dom };
+  }).filter(u => u.id.length > 3 && !seen.has(u.id) && seen.add(u.id));
+  return uniList;
+}
+async function uniRanking() {
+  const snap = await getDocs(query(collection(db, "users"), where("uni", ">", ""), limit(2000)));
+  const by = {};
+  snap.docs.forEach(d => { const u = d.data(); if (!u.uni) return; (by[u.uni] = by[u.uni] || { id: u.uni, name: u.uniName, country: u.uniCountry || "", pts: [] }).pts.push(u.points || 0); });
+  // Score: the average of a university's 10 best players. Empty places count as zero, so a university climbs by bringing in more good players.
+  return Object.values(by).map(u => ({ ...u, players: u.pts.length, score: u.pts.sort((a, b) => b - a).slice(0, 10).reduce((a, b) => a + b, 0) / 10 }))
+    .sort((a, b) => b.score - a.score || b.players - a.players);
+}
+async function uniPage(v) {
+  app.innerHTML = `${backBtn()}<div id="up"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
+  $("#bk").onclick = back;
+  try {
+    const snap = await getDocs(query(collection(db, "users"), where("uni", "==", v.uni), limit(300)));
+    if (S.view[S.view.length - 1] !== v || !$("#up")) return;
+    const rows = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.points || 0) - (a.points || 0));
+    rows.forEach(p => { if (!S.people[p.uid]) S.people[p.uid] = p; });
+    const name = rows[0]?.uniName || "University", country = rows[0]?.uniCountry || "";
+    const score = rows.slice(0, 10).reduce((a, p) => a + (p.points || 0), 0) / 10;
+    $("#up").innerHTML = `<section class="phead"><span class="av big sq">${esc(monogram(name))}</span><h1>${esc(name)}</h1><p class="handle">${esc(country)}</p>
+      <div class="nums"><div><b>${rows.length}</b><span>Players</span></div><div><b>${Math.round(score).toLocaleString("en")}</b><span>Score</span></div><div><b>${rows.reduce((a, p) => a + (p.points || 0), 0).toLocaleString("en")}</b><span>Points</span></div></div></section>
+      ${S.me?.uni === v.uni ? "" : S.me?.uni ? "" : `<button class="btn primary" id="joinU">This is my university</button>`}
+      <ul class="list">${rows.map((p, k) => personRow(p, k, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`).replace("<li ", `<li class="${p.uid === S.uid ? "me" : ""}" `)).join("")}</ul>`;
+    linkRows($("#up"));
+    if ($("#joinU")) $("#joinU").onclick = async () => { try { await updateDoc(doc(db, "users", S.uid), { uni: v.uni, uniName: name, uniCountry: country }); S.me.uni = v.uni; render(); } catch (e) {} };
+  } catch (e) { if ($("#up")) $("#up").innerHTML = `<p class="sub">Couldn’t load this university.</p>`; }
+}
+function uniPicker() {
+  const me = S.me || {};
+  app.innerHTML = `${backBtn()}<h1>University</h1>
+  ${me.uni ? `<div class="current"><span class="av sq">${esc(monogram(me.uniName))}</span><div class="who"><b>${esc(me.uniName)}</b><span>${esc(me.uniCountry || "")}</span></div><button class="btn line small" id="rm">Remove</button></div>` : ""}
+  <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="text" id="q" autocomplete="off" spellcheck="false" placeholder="Search universities" aria-label="Search universities"></div>
+  <ul class="list" id="res"><li class="skeleton"></li><li class="skeleton"></li></ul><p class="err" id="e"></p>`;
+  $("#bk").onclick = back;
+  if ($("#rm")) $("#rm").onclick = async () => { try { await updateDoc(doc(db, "users", S.uid), { uni: null, uniName: null, uniCountry: null }); back(); } catch (e) { $("#e").textContent = "Couldn’t remove it."; } };
+  let list = [];
+  const show = () => {
+    const q = fold($("#q")?.value.trim()), home = fold(me.country);
+    let hits = q.length < 2 ? list.filter(u => fold(u.country) === home || (home === "united states of america" && u.country === "United States")).slice(0, 30)
+      : list.filter(u => u.key.includes(q)).sort((a, b) => (fold(b.country) === home) - (fold(a.country) === home) || a.key.indexOf(q) - b.key.indexOf(q)).slice(0, 40);
+    const el = $("#res"); if (!el) return;
+    el.innerHTML = hits.length ? hits.map(u => `<li data-id="${esc(u.id)}" class="tap"><span class="av sq">${esc(monogram(u.name))}</span><div class="who"><b>${esc(u.name)}</b><span>${esc(u.country)}</span></div></li>`).join("") : `<p class="sub">${q.length < 2 ? "Type to search" : "No matches"}</p>`;
+    el.querySelectorAll("li[data-id]").forEach(li => li.onclick = async () => {
+      const u = list.find(x => x.id === li.dataset.id); if (!u) return;
+      try { await updateDoc(doc(db, "users", S.uid), { uni: u.id, uniName: u.name.slice(0, 150), uniCountry: u.country.slice(0, 60) }); back(); }
+      catch (e) { $("#e").textContent = "Couldn’t save. Please try again."; }
+    });
+  };
+  let t = 0; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(show, 120); };
+  loadUnis().then(l => { list = l; show(); }).catch(() => { const el = $("#res"); if (el) el.innerHTML = `<p class="sub">Couldn’t load the list. Check your connection.</p>`; });
+}
+function schoolPicker() {
+  const me = S.me || {};
+  app.innerHTML = `${backBtn()}<h1>School</h1>
+  ${me.school ? `<div class="current"><span class="av sq">${esc(monogram(me.schoolName))}</span><div class="who"><b>${esc(me.schoolName)}</b><span>Only you can see this</span></div><button class="btn line small" id="rm">Remove</button></div>` : ""}
+  <label for="ct">Country</label><div id="ctSlot"></div>
+  <div class="search" style="margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="text" id="q" autocomplete="off" spellcheck="false" placeholder="Search schools" aria-label="Search schools"></div>
+  <ul class="list" id="res"></ul><div id="addBox"></div><p class="err" id="e"></p>`;
+  $("#bk").onclick = back;
+  if ($("#rm")) $("#rm").onclick = async () => { try { await updateDoc(doc(db, "users", S.uid), { school: null, schoolName: null }); back(); } catch (e) { $("#e").textContent = "Couldn’t remove it."; } };
+  let schools = [], loadedFor = null;
+  const join = async s => { try { await updateDoc(doc(db, "users", S.uid), { school: s.id, schoolName: s.name }); back(); } catch (e) { $("#e").textContent = "Couldn’t save. Please try again."; } };
+  const show = () => {
+    const q = fold($("#q")?.value.trim()), el = $("#res"), box = $("#addBox"); if (!el) return;
+    const hits = (q ? schools.filter(s => s.key.includes(q)) : schools).slice(0, 40);
+    el.innerHTML = hits.map(s => `<li data-id="${esc(s.id)}" class="tap"><span class="av sq">${esc(monogram(s.name))}</span><div class="who"><b>${esc(s.name)}</b><span>${esc(s.city)}${s.city ? " · " : ""}${esc(s.country)}</span></div></li>`).join("") || (q ? "" : `<p class="sub">No schools added in this country yet</p>`);
+    el.querySelectorAll("li[data-id]").forEach(li => li.onclick = () => join(schools.find(s => s.id === li.dataset.id)));
+    const raw = $("#q").value.trim().replace(/\s+/g, " ");
+    const exact = schools.some(s => s.key === fold(raw));
+    box.innerHTML = raw.length >= 3 && !exact ? `<div class="addschool"><p>Can’t find it? Add “${esc(raw)}”</p><input type="text" id="city" maxlength="60" placeholder="City" aria-label="City"><button class="btn primary" id="addS">Add school</button></div>` : "";
+    if ($("#addS")) $("#addS").onclick = async () => {
+      const country = ($("#ct")?.value || "").trim(), city = $("#city").value.trim();
+      if (!country) return $("#e").textContent = "Choose a country first.";
+      if (!city) return $("#e").textContent = "Add the city.";
+      $("#addS").disabled = true;
+      try {
+        const ref = doc(collection(db, "schools"));
+        const s = { name: raw.slice(0, 80), key: fold(raw).slice(0, 80), city: city.slice(0, 60), country, by: S.uid, at: serverTimestamp() };
+        await setDoc(ref, s);
+        await join({ id: ref.id, name: s.name });
+      } catch (e) { $("#addS").disabled = false; $("#e").textContent = "Couldn’t add the school."; }
+    };
+  };
+  const load = async () => {
+    const country = ($("#ct")?.value || "").trim();
+    if (!country || country === loadedFor) return show();
+    loadedFor = country; $("#res").innerHTML = `<li class="skeleton"></li>`;
+    try {
+      const snap = await getDocs(query(collection(db, "schools"), where("country", "==", country), limit(1000)));
+      if (loadedFor !== country) return;
+      schools = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) { schools = []; }
+    show();
+  };
+  let t = 0; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(show, 120); };
+  countryPicker($("#ctSlot"), me.country || "").then(() => { const c = $("#ct"); if (c) c.onchange = load; load(); });
+}
+
 /* ---------- Profile ---------- */
 function profileHead(p, friendsN, mineSelf) {
-  return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${isOG(p) ? `<span class="ogchip"><span class="og">OG</span>Player #${p.num}</span>` : ""}
+  return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${p.uniName ? `<p class="edu">${esc(p.uniName)}</p>` : ""}${mineSelf && p.schoolName ? `<p class="edu">${esc(p.schoolName)}</p>` : ""}${isOG(p) ? `<span class="ogchip"><span class="og">OG</span>Player #${p.num}</span>` : ""}
   <div class="nums"><div><b>${(p.points || 0).toLocaleString("en")}</b><span>Points</span></div><button id="${mineSelf ? "myFriends" : "fr"}"><b>${friendsN}</b><span>Friends</span></button><div><b>${p.played || 0}</b><span>Days</span></div></div></section>`;
 }
 function profileTab() {
@@ -733,10 +860,16 @@ function settingsPage() {
   app.innerHTML = `${backBtn()}<h1>Settings</h1>
   <h2>Profile</h2><button class="row-btn" id="ph">${avatar(me)}<span>Change photo</span></button>
   <label for="ct">Country</label><div id="ctSlot"></div><button class="btn line" id="saveCt">Save country</button>
+  <h2>Education</h2>
+  <button class="row-btn edu-row" id="eUni"><span class="lbl">University</span><span class="v">${esc(me.uniName || "Add")}</span></button>
+  <button class="row-btn edu-row" id="eSch"><span class="lbl">School</span><span class="v">${esc(me.schoolName || "Add")}</span></button>
+  <p class="sub">Your school is only shown to you.</p>
   <h2>Notifications</h2><div id="pushSlot"></div>
   <h2>Scoring</h2><ul class="list plain"><li><div class="who"><b>Correct answer</b></div><div class="val">10</div></li><li><div class="who"><b>On time</b></div><div class="val">20</div></li><li><div class="who"><b>Perfect ${NQ}/${NQ}</b></div><div class="val">50</div></li></ul>
   <button class="btn line danger" id="out">Sign out</button><p class="err" id="e"></p>`;
   $("#bk").onclick = back;
+  $("#eUni").onclick = () => push({ pick: "uni" });
+  $("#eSch").onclick = () => push({ pick: "school" });
   countryPicker($("#ctSlot"), me.country || "");
   pushState().then(st => { const el = $("#pushSlot"); if (!el) return; if (st === "on") el.innerHTML = `<p class="sub">On</p>`; else if (st === "unsupported") el.innerHTML = `<p class="sub">Not available in this browser</p>`; else pushBlock(el); });
   $("#saveCt").onclick = async () => { const c = ($("#ct")?.value || "").trim(); if (!c) return; try { await updateDoc(doc(db, "users", S.uid), { country: c }); $("#e").textContent = "Saved"; } catch (err) { $("#e").textContent = "Couldn’t save the country."; } };
