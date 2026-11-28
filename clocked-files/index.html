@@ -130,6 +130,17 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* page transitions */
+@keyframes fadein{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+#app[data-dir=fade]>*{animation:fadein .5s cubic-bezier(.2,.8,.2,1) both}
+#app[data-dir=fade]>*:nth-child(2){animation-delay:50ms}
+#app[data-dir=fade]>*:nth-child(3){animation-delay:100ms}
+#app[data-dir=fade]>*:nth-child(4){animation-delay:150ms}
+#app[data-dir=fade]>*:nth-child(5){animation-delay:200ms}
+#app[data-dir=fade]>*:nth-child(n+6){animation-delay:240ms}
+#app[data-dir=fade] .face,#app[data-dir=fade] .globe{animation:glow .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes glow{from{opacity:0;transform:scale(.9);filter:brightness(.4)}to{opacity:1;transform:none;filter:none}}
+@keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
+#app.sheet-in{animation:sheet .55s cubic-bezier(.32,.72,0,1) both}
 #app{position:relative;background:var(--bg)}
 #app.moving{will-change:transform;min-height:100vh}
 .ghost{position:fixed;pointer-events:none;background:var(--bg);will-change:transform;min-height:100vh}
