@@ -1,9 +1,9 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, writeBatch, updateDoc, increment, serverTimestamp, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, writeBatch, updateDoc, increment, serverTimestamp, onSnapshot, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
-import { firebaseConfig, vapidKey, GAME, API } from "./config.js";
-import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS } from "./game.js";
+import { firebaseConfig, vapidKey, GAME, API, ADMIN } from "./config.js";
+import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS, setOverrides } from "./game.js";
 import { createGlobe, countryNames } from "./globe.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -222,6 +222,7 @@ function setup(user) {
     if (refUid) b.set(doc(db, "referrals", user.uid), { by: refUid, claimed: false, at: serverTimestamp() });
     try {
       await b.commit(); local.set("clocked-ref", null);
+      api("/hello").catch(() => {});
       if (refUid) setDoc(doc(db, "requests", `${user.uid}_${refUid}`), { from: user.uid, to: refUid, at: serverTimestamp() }).catch(() => {});
       start();
     }
@@ -254,6 +255,7 @@ function toast(html, ms = 3200) {
 }
 function start() {
   $("#tabs").classList.remove("hidden");
+  S.unsub.push(onSnapshot(doc(db, "meta", "schedule"), s => { setOverrides(s.exists() ? s.data() : {}); if (S.tab === "today" && !S.busy && !S.view.length) render(); }, () => {}));
   S.unsub.push(onSnapshot(query(collection(db, "referrals"), where("by", "==", S.uid), where("claimed", "==", false)), s => claimRefs(s.docs.map(d => ({ id: d.id })))));
   refreshPush();
   S.unsub.push(onSnapshot(doc(db, "users", S.uid), s => { S.me = { uid: S.uid, ...s.data() }; if (s.exists() && s.data().num == null) claimNumber(); S.people[S.uid] = S.me; if (S.tab === "profile" && !S.busy) render(); }));
@@ -850,6 +852,7 @@ function back() { if (S.view.length) animateTo("pop", -1, () => { S.view.pop(); 
 const backBtn = () => `<button class="backbtn" id="bk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button>`;
 async function userPage(v) {
   if (v.settings) return settingsPage();
+  if (v.admin && S.uid === ADMIN) return adminPage(v);
   if (v.pick === "uni") return uniPicker();
   if (v.pick === "school") return schoolPicker();
   if (v.uni) return uniPage(v);
@@ -1007,6 +1010,53 @@ function schoolPicker() {
   countryPicker($("#ctSlot"), me.country || "").then(() => { const c = $("#ct"); if (c) c.onchange = load; load(); });
 }
 
+/* ---------- Admin (Aly only) ---------- */
+const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const DAYNAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+async function adminPage(v) {
+  app.innerHTML = `${backBtn()}<h1>Admin</h1><div id="adm"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
+  $("#bk").onclick = back;
+  let stats = null, users = [], sched = {};
+  try {
+    const [st, us, sc] = await Promise.all([getDoc(doc(db, "meta", "stats")), getDocs(query(collection(db, "users"), orderBy("createdAt", "desc"), limit(50))), getDoc(doc(db, "meta", "schedule"))]);
+    stats = st.exists() ? st.data() : null; users = us.docs.map(d => ({ uid: d.id, ...d.data() })); sched = sc.exists() ? sc.data() : {};
+  } catch (e) { if ($("#adm")) $("#adm").innerHTML = `<p class="sub">Couldn\u2019t load the dashboard.</p>`; return; }
+  if (S.view[S.view.length - 1] !== v || !$("#adm")) return;
+  users.forEach(p => { if (!S.people[p.uid]) S.people[p.uid] = p; });
+  const ms = p => p.createdAt?.toMillis ? p.createdAt.toMillis() : 0;
+  const today = users.filter(p => Date.now() - ms(p) < 864e5).length;
+  const days = Array.from({ length: 7 }, (_, k) => dayInfo(Date.now() + k * 864e5));
+  const dayName = (D, k) => k === 0 ? "Today" : k === 1 ? "Tomorrow" : DAYNAMES[new Date(D.drop).getUTCDay()] + " " + D.key.slice(8) + "/" + D.key.slice(5, 7);
+  $("#adm").innerHTML = `<div class="nums"><div><b>${stats?.users ?? users.length}</b><span>Players</span></div><div><b>${today}</b><span>Last 24 h</span></div><div><b>${days[0].num >= 1 ? days[0].num : 0}</b><span>Day</span></div></div>
+    <h2>Quiz times</h2><p class="sub">Tap a day to set its time (Cairo, 15:00\u201321:55). Unset days are random.</p>
+    <ul class="list" id="times">${days.map((D, k) => `<li class="tap" data-k="${k}"><div class="who"><b>${dayName(D, k)}</b><span>${sched[D.key] ? "Set by you" : "Random"}${k === 0 && Date.now() >= D.drop ? " \u00b7 already opened" : ""}</span></div><div class="val">${clock(D.drop)}</div></li>`).join("")}</ul>
+    <h2>New players</h2>
+    <ul class="list">${users.map(p => `<li data-u="${esc(p.uid)}">${avatar(p)}<div class="who"><b>${esc(p.name)}${og(p)}</b><span>@${esc(p.username)}${p.country ? " \u00b7 " + esc(p.country) : ""}${ms(p) ? " \u00b7 " + ago(ms(p)) : ""}</span></div><div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div></li>`).join("") || `<p class="sub">No players yet</p>`}</ul>`;
+  linkRows($("#adm"));
+  $("#times").querySelectorAll("li[data-k]").forEach(li => li.onclick = e => {
+    if (e.target.closest(".timeedit")) return;
+    const k = +li.dataset.k, D = days[k];
+    if (k === 0 && Date.now() >= D.drop) return toast("Today\u2019s quiz already opened");
+    if (li.querySelector(".timeedit")) return;
+    li.insertAdjacentHTML("beforeend", `<div class="timeedit"><input type="time" min="15:00" max="21:55" step="300" value="${clock(D.drop)}" aria-label="Quiz time"><button class="btn small primary" data-a="save">Save</button>${sched[D.key] ? `<button class="btn small line" data-a="rand">Random</button>` : ""}</div>`);
+    const box = li.querySelector(".timeedit");
+    box.onclick = async ev => {
+      const a = ev.target.closest("button")?.dataset.a; if (!a) return;
+      try {
+        if (a === "rand") await updateDoc(doc(db, "meta", "schedule"), { [D.key]: deleteField() });
+        else {
+          const t = box.querySelector("input").value;
+          if (!/^\d{2}:\d{2}$/.test(t) || t < "15:00" || t > "21:55") return toast("Pick a time between 15:00 and 21:55");
+          if (k === 0) { const cur = clock(D.drop), at = D.drop + ((+t.slice(0, 2) * 60 + +t.slice(3)) - (+cur.slice(0, 2) * 60 + +cur.slice(3))) * 60000; if (at <= Date.now() + 120000) return toast("Pick a time later today"); }
+          await setDoc(doc(db, "meta", "schedule"), { [D.key]: t }, { merge: true });
+        }
+        toast(a === "rand" ? "Back to a random time" : `Quiz time saved: ${dayName(D, k)}`);
+        adminPage(v);
+      } catch (err) { toast("Couldn\u2019t save the time"); }
+    };
+  });
+}
+
 /* ---------- Profile ---------- */
 function profileHead(p, friendsN, mineSelf) {
   return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${p.uniName ? `<p class="edu">${esc(p.uniName)}</p>` : ""}${mineSelf && p.schoolName ? `<p class="edu">${esc(p.schoolName)}</p>` : ""}${isOG(p) ? `<span class="ogchip">${og(p)}Player #${p.num}</span>` : ""}
@@ -1038,8 +1088,10 @@ function settingsPage() {
   <p class="sub">Your school is only shown to you.</p>
   <h2>Notifications</h2><div id="pushSlot"></div>
   <h2>Scoring</h2><ul class="list plain"><li><div class="who"><b>Correct answer</b></div><div class="val">10</div></li><li><div class="who"><b>On time</b></div><div class="val">20</div></li><li><div class="who"><b>Perfect ${NQ}/${NQ}</b></div><div class="val">50</div></li></ul>
+  ${S.uid === ADMIN ? `<h2>Admin</h2><button class="row-btn edu-row" id="adm"><span class="lbl">Admin dashboard</span><span class="v">Open</span></button>` : ""}
   <button class="btn line danger" id="out">Sign out</button><p class="err" id="e"></p>`;
   $("#bk").onclick = back;
+  if ($("#adm")) $("#adm").onclick = () => push({ admin: true });
   $("#eUni").onclick = () => push({ pick: "uni" });
   $("#eSch").onclick = () => push({ pick: "school" });
   countryPicker($("#ctSlot"), me.country || "");
