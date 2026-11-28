@@ -703,10 +703,65 @@ function friendsTab() {
   mutualsInto(app);
 }
 
+/* Invite: a share sheet with the places people actually send links. */
+function openSheet(html) {
+  document.querySelector(".sheet-wrap")?.remove();
+  const w = document.createElement("div"); w.className = "sheet-wrap";
+  w.innerHTML = `<div class="sheet-bg"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
+  document.body.appendChild(w);
+  requestAnimationFrame(() => w.classList.add("in"));
+  const close = () => { w.classList.remove("in"); setTimeout(() => w.remove(), 380); document.removeEventListener("keydown", k); };
+  const k = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", k);
+  w.querySelector(".sheet-bg").onclick = close;
+  let y0 = null; const sh = w.querySelector(".sheet");
+  sh.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; sh.style.transition = "none"; }, { passive: true });
+  sh.addEventListener("touchmove", e => { if (y0 == null) return; sh.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
+  sh.addEventListener("touchend", e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; sh.style.transition = ""; sh.style.transform = ""; if (dy > 90) close(); });
+  return { w, close };
+}
+const ICON = {
+  chat: '<path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.6A8 8 0 0 1 4 12z"/><path d="M9 10.5c.5 2 2 3.5 4.5 4.5l1.3-1.2 1.7.8"/>',
+  camera: '<rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.6"/><circle cx="16.6" cy="7.4" r=".6" fill="currentColor"/>',
+  bubble: '<path d="M12 4c4.4 0 8 2.9 8 6.5S16.4 17 12 17c-.9 0-1.8-.1-2.6-.3L5 19l1.2-3.4C4.8 14.4 4 12.5 4 10.5 4 6.9 7.6 4 12 4z"/>',
+  plane: '<path d="M21 4 3 11l6.5 2.2L12 20l3.2-5.3L21 4z"/><path d="m9.5 13.2 5.7-4.1"/>',
+  ghost: '<path d="M12 3.5c3.3 0 5.5 2.4 5.5 5.6v3.1l2 1.3-2.2.8c-.6 1.6-1.6 2.4-3 2.5l-.8 1.7H10.5l-.8-1.7c-1.4-.1-2.4-.9-3-2.5L4.5 13.5l2-1.3V9.1c0-3.2 2.2-5.6 5.5-5.6z"/>',
+  post: '<path d="M5 19 19 5M8 5h11v11"/>',
+  mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+  more: '<circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>'
+};
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch (e) { const a = document.createElement("textarea"); a.value = t; a.style.position = "fixed"; a.style.opacity = "0"; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (x) {} a.remove(); return ok; }
+}
 function invite() {
-  const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : ""), text = `Add me on Clocked: @${S.me?.username || ""}`;
-  if (navigator.share) navigator.share({ title: "Clocked", text, url }).catch(() => {});
-  else (navigator.clipboard ? navigator.clipboard.writeText(`${text} ${url}`) : Promise.reject()).then(() => toast("Invite link copied")).catch(() => toast(`Your invite link: <span class="sel">${esc(url)}</span>`, 9000));
+  const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : "");
+  const msg = `Play Clocked with me: one quiz a day, 20 questions in 60 seconds, and it opens at a random time. Add me @${S.me?.username || ""}`;
+  const full = `${msg} ${url}`, E = encodeURIComponent, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const targets = [
+    { id: "wa", name: "WhatsApp", icon: "chat", href: `https://wa.me/?text=${E(full)}` },
+    { id: "ig", name: "Instagram", icon: "camera", copy: true, href: "https://www.instagram.com/direct/inbox/" },
+    { id: "sms", name: "Messages", icon: "bubble", href: `sms:${ios ? "&" : "?"}body=${E(full)}` },
+    { id: "tg", name: "Telegram", icon: "plane", href: `https://t.me/share/url?url=${E(url)}&text=${E(msg)}` },
+    { id: "sc", name: "Snapchat", icon: "ghost", href: `https://www.snapchat.com/scan?attachmentUrl=${E(url)}` },
+    { id: "x", name: "X", icon: "post", href: `https://twitter.com/intent/tweet?text=${E(msg)}&url=${E(url)}` },
+    { id: "mail", name: "Email", icon: "mail", href: `mailto:?subject=${E("Play Clocked with me")}&body=${E(full)}` },
+    ...(navigator.share ? [{ id: "more", name: "More", icon: "more", native: true }] : [])
+  ];
+  const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+  const { w, close } = openSheet(`<h2 class="sh-t">Invite friends</h2><p class="sub">You get 10 points for each friend who joins.</p>
+    <div class="share-grid">${targets.map(t => `<button class="share-t" data-t="${t.id}"><span class="ic ic-${t.id}">${svg(t.icon)}</span><span>${t.name}</span></button>`).join("")}</div>
+    <div class="linkbox"><span>${esc(url.replace(/^https?:\/\//, ""))}</span><button class="btn small primary" id="cp">${svg("copy")}Copy</button></div>
+    <button class="btn line" id="shClose">Close</button>`);
+  w.querySelector("#shClose").onclick = close;
+  w.querySelector("#cp").onclick = async () => { const ok = await copyText(url); const b = w.querySelector("#cp"); b.lastChild.textContent = ok ? "Copied" : "Copy failed"; setTimeout(() => { if (b.isConnected) b.lastChild.textContent = "Copy"; }, 1600); };
+  w.querySelectorAll(".share-t").forEach(b => b.onclick = async () => {
+    const t = targets.find(x => x.id === b.dataset.t);
+    if (t.native) { navigator.share({ title: "Clocked", text: msg, url }).catch(() => {}); return; }
+    if (t.copy) { await copyText(full); toast("Invite copied. Paste it in your Instagram chat"); }
+    window.open(t.href, t.href.startsWith("http") ? "_blank" : "_self");
+  });
 }
 async function addFriend() {
   const e = $("#e"), un = $("#find").value.trim().toLowerCase().replace(/^@/, "");
