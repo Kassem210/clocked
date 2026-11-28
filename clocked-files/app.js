@@ -27,7 +27,39 @@ function avatar(p, big) {
   return `<span class="av${big ? " big" : ""}">${img ? `<img src="${img}" alt="">` : ini}</span>`;
 }
 const isOG = p => Number.isInteger(p?.num) && p.num >= 1 && p.num <= 100;
-const og = p => isOG(p) ? `<span class="og" title="One of the first 100 players">OG</span>` : "";
+const og = p => isOG(p) ? `<span class="og" role="button" tabindex="0" data-num="${p.num}" data-name="${esc(p.name || "")}" aria-label="OG badge, player number ${p.num}">OG</span>` : "";
+/* Tapping an OG badge anywhere opens a sheet about it (and doesn't open the row behind it). */
+function ogSheet(num, name) {
+  document.querySelector(".sheet-wrap")?.remove();
+  const mine = num === S.me?.num;
+  const w = document.createElement("div"); w.className = "sheet-wrap";
+  w.innerHTML = `<div class="sheet-bg"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ogT">
+    <div class="grab"></div><div class="ogbig"><span>OG</span></div>
+    <h2 id="ogT">${mine ? "You\u2019re an OG" : "OG"}</h2>
+    <p class="lead">${mine ? "You" : name ? esc(name) : "This player"} joined Clocked as player <b>#${num}</b>, one of the first 100 players. The badge is permanent.</p>
+    <div class="ogmeter"><span id="ogBar" style="width:0%"></span></div><p class="sub" id="ogLeft">&nbsp;</p>
+    <button class="btn primary" id="ogDone">Done</button></div>`;
+  document.body.appendChild(w);
+  requestAnimationFrame(() => w.classList.add("in"));
+  const close = () => { w.classList.remove("in"); setTimeout(() => w.remove(), 380); document.removeEventListener("keydown", esc_); };
+  const esc_ = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", esc_);
+  w.querySelector(".sheet-bg").onclick = close; w.querySelector("#ogDone").onclick = close;
+  w.querySelector("#ogDone").focus({ preventScroll: true });
+  let y0 = null; const sh = w.querySelector(".sheet");
+  sh.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; sh.style.transition = "none"; }, { passive: true });
+  sh.addEventListener("touchmove", e => { if (y0 == null) return; const dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  sh.addEventListener("touchend", e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; sh.style.transition = ""; sh.style.transform = ""; if (dy > 90) close(); });
+  getDoc(doc(db, "meta", "stats")).then(st => {
+    const taken = Math.min(100, st.exists() ? st.data().users || 0 : 0);
+    const bar = w.querySelector("#ogBar"), left = w.querySelector("#ogLeft"); if (!bar) return;
+    bar.style.width = taken + "%";
+    left.textContent = taken >= 100 ? "All 100 OG spots are taken" : `${taken} of 100 OG spots taken \u00b7 ${100 - taken} left`;
+  }).catch(() => {});
+}
+const ogHit = e => { const b = e.target.closest?.(".og[data-num]"); if (!b) return false; e.preventDefault(); e.stopPropagation(); ogSheet(+b.dataset.num, b.dataset.name); return true; };
+document.addEventListener("click", ogHit, true);
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".og[data-num]")) ogHit(e); }, true);
 let claiming = false;
 async function claimNumber() {
   if (claiming) return; claiming = true;
@@ -897,7 +929,7 @@ function schoolPicker() {
 
 /* ---------- Profile ---------- */
 function profileHead(p, friendsN, mineSelf) {
-  return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${p.uniName ? `<p class="edu">${esc(p.uniName)}</p>` : ""}${mineSelf && p.schoolName ? `<p class="edu">${esc(p.schoolName)}</p>` : ""}${isOG(p) ? `<span class="ogchip"><span class="og">OG</span>Player #${p.num}</span>` : ""}
+  return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${p.uniName ? `<p class="edu">${esc(p.uniName)}</p>` : ""}${mineSelf && p.schoolName ? `<p class="edu">${esc(p.schoolName)}</p>` : ""}${isOG(p) ? `<span class="ogchip">${og(p)}Player #${p.num}</span>` : ""}
   <div class="nums"><div><b>${(p.points || 0).toLocaleString("en")}</b><span>Points</span></div><button id="${mineSelf ? "myFriends" : "fr"}"><b>${friendsN}</b><span>Friends</span></button><div><b>${p.played || 0}</b><span>Days</span></div></div></section>`;
 }
 function profileTab() {
