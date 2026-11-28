@@ -739,6 +739,8 @@ function invite() {
   const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : "");
   const msg = `Play Clocked with me: one quiz a day, 20 questions in 60 seconds, and it opens at a random time. Add me @${S.me?.username || ""}`;
   const full = `${msg} ${url}`, E = encodeURIComponent, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  // On phones, open the system share sheet (AirDrop, Messages, WhatsApp, Instagram...). The custom sheet below is for computers without one.
+  if (navigator.share && (navigator.maxTouchPoints > 0 || ios)) { navigator.share({ title: "Clocked", text: msg, url }).catch(() => {}); return; }
   const targets = [
     { id: "wa", name: "WhatsApp", icon: "chat", href: `https://wa.me/?text=${E(full)}` },
     { id: "ig", name: "Instagram", icon: "camera", copy: true, href: "https://www.instagram.com/direct/inbox/" },
