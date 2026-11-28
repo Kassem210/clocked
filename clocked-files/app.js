@@ -963,27 +963,66 @@ function uniPicker() {
   let t = 0; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(show, 120); };
   loadUnis().then(l => { list = l; show(); }).catch(() => { const el = $("#res"); if (el) el.innerHTML = `<p class="sub">Couldn’t load the list. Check your connection.</p>`; });
 }
+// Private schools in Egypt are built into the app (public schools are left out on purpose).
+// Everywhere else, schools come from OpenStreetMap as you type. Players can still add a missing school.
+let egSchools = null, regionCodes = null;
+const schoolId = key => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
+const COUNTRY_ALIAS = { "United States of America": "US", "Dem. Rep. Congo": "CD", "Central African Rep.": "CF", "Bosnia and Herz.": "BA", "Dominican Rep.": "DO", "Eq. Guinea": "GQ", "S. Sudan": "SS", "W. Sahara": "EH", "Solomon Is.": "SB", "Falkland Is.": "FK", "N. Cyprus": "CY", "Somaliland": "SO", "eSwatini": "SZ", "Fr. S. Antarctic Lands": "TF", "Macedonia": "MK", "Kosovo": "XK", "Côte d'Ivoire": "CI", "Palestine": "PS", "Timor-Leste": "TL", "Czechia": "CZ", "Turkey": "TR", "Russia": "RU" };
+function regionCode(name) {
+  if (COUNTRY_ALIAS[name]) return COUNTRY_ALIAS[name];
+  if (!regionCodes) {
+    regionCodes = {};
+    try { const dn = new Intl.DisplayNames(["en"], { type: "region" }); for (let i = 65; i < 91; i++) for (let j = 65; j < 91; j++) { const c = String.fromCharCode(i, j); try { const n = dn.of(c); if (n && n !== c) regionCodes[fold(n)] = c; } catch (e) {} } } catch (e) {}
+  }
+  return regionCodes[fold(name)] || "";
+}
+async function osmSchools(q, country) {
+  const cc = regionCode(country), seen = new Set(), out = [];
+  const ask = async text => {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&osm_tag=amenity:school&limit=50&lang=en`);
+    for (const f of (await r.json()).features || []) {
+      const p = f.properties || {}, name = String(p.name || "").trim().slice(0, 80), id = "osm-" + String(p.osm_type || "").toLowerCase() + p.osm_id;
+      if (name.length < 3 || seen.has(id) || (cc && p.countrycode !== cc)) continue;
+      seen.add(id); out.push({ id, name, key: fold(name), city: String(p.city || p.county || p.state || "").slice(0, 60), country, listed: true });
+    }
+  };
+  await ask(`${q} ${country}`);
+  if (out.length < 5) await ask(q);
+  return out;
+}
 function schoolPicker() {
   const me = S.me || {};
   app.innerHTML = `${backBtn()}<h1>School</h1>
   ${me.school ? `<div class="current"><span class="av sq">${esc(monogram(me.schoolName))}</span><div class="who"><b>${esc(me.schoolName)}</b><span>Only you can see this</span></div><button class="btn line small" id="rm">Remove</button></div>` : ""}
   <label for="ct">Country</label><div id="ctSlot"></div>
   <div class="search" style="margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="text" id="q" autocomplete="off" spellcheck="false" placeholder="Search schools" aria-label="Search schools"></div>
-  <ul class="list" id="res"></ul><div id="addBox"></div><p class="err" id="e"></p>`;
+  <ul class="list" id="res"></ul><p class="sub osmnote" id="osm" hidden>Schools from OpenStreetMap</p><div id="addBox"></div><p class="err" id="e"></p>`;
   $("#bk").onclick = back;
   if ($("#rm")) $("#rm").onclick = async () => { try { await updateDoc(doc(db, "users", S.uid), { school: null, schoolName: null }); back(); } catch (e) { $("#e").textContent = "Couldn’t remove it."; } };
-  let schools = [], loadedFor = null;
-  const join = async s => { try { await updateDoc(doc(db, "users", S.uid), { school: s.id, schoolName: s.name }); back(); } catch (e) { $("#e").textContent = "Couldn’t save. Please try again."; } };
+  let schools = [], loadedFor = null, found = [], foundFor = "", searching = false, seq = 0;
+  const join = async s => {
+    try {
+      // A listed school gets its database entry the first time someone picks it.
+      if (s.listed && !(await getDoc(doc(db, "schools", s.id))).exists()) await setDoc(doc(db, "schools", s.id), { name: s.name, key: s.key, city: s.city, country: s.country, by: S.uid, at: serverTimestamp() });
+      await updateDoc(doc(db, "users", S.uid), { school: s.id, schoolName: s.name }); back();
+    } catch (e) { $("#e").textContent = "Couldn’t save. Please try again."; }
+  };
   const show = () => {
     const q = fold($("#q")?.value.trim()), el = $("#res"), box = $("#addBox"); if (!el) return;
-    const hits = (q ? schools.filter(s => s.key.includes(q)) : schools).slice(0, 40);
-    el.innerHTML = hits.map(s => `<li data-id="${esc(s.id)}" class="tap"><span class="av sq">${esc(monogram(s.name))}</span><div class="who"><b>${esc(s.name)}</b><span>${esc(s.city)}${s.city ? " · " : ""}${esc(s.country)}</span></div></li>`).join("") || (q ? "" : `<p class="sub">No schools added in this country yet</p>`);
-    el.querySelectorAll("li[data-id]").forEach(li => li.onclick = () => join(schools.find(s => s.id === li.dataset.id)));
+    const country = ($("#ct")?.value || "").trim(), egypt = country === "Egypt";
+    const local = q ? schools.filter(s => s.key.includes(q)) : schools;
+    const keys = new Set(local.map(s => s.key));
+    const extra = !egypt && q && foundFor === q ? found.filter(s => !keys.has(s.key)) : [];
+    const all = [...local, ...extra], hits = all.slice(0, 40);
+    el.innerHTML = hits.map(s => `<li data-id="${esc(s.id)}" class="tap"><span class="av sq">${esc(monogram(s.name))}</span><div class="who"><b>${esc(s.name)}</b><span>${esc(s.city)}${s.city ? " · " : ""}${esc(s.country)}</span></div></li>`).join("")
+      || (searching ? `<li class="skeleton"></li>` : q ? "" : `<p class="sub">${egypt ? "Search for your school" : "Type your school’s name to search"}</p>`);
+    el.querySelectorAll("li[data-id]").forEach(li => li.onclick = () => join(all.find(s => s.id === li.dataset.id)));
+    $("#osm").hidden = !extra.length;
     const raw = $("#q").value.trim().replace(/\s+/g, " ");
-    const exact = schools.some(s => s.key === fold(raw));
-    box.innerHTML = raw.length >= 3 && !exact ? `<div class="addschool"><p>Can’t find it? Add “${esc(raw)}”</p><input type="text" id="city" maxlength="60" placeholder="City" aria-label="City"><button class="btn primary" id="addS">Add school</button></div>` : "";
+    const exact = all.some(s => s.key === fold(raw));
+    box.innerHTML = raw.length >= 3 && !exact && !searching ? `<div class="addschool"><p>Can’t find it? Add “${esc(raw)}”</p><input type="text" id="city" maxlength="60" placeholder="City" aria-label="City"><button class="btn primary" id="addS">Add school</button></div>` : "";
     if ($("#addS")) $("#addS").onclick = async () => {
-      const country = ($("#ct")?.value || "").trim(), city = $("#city").value.trim();
+      const city = $("#city").value.trim();
       if (!country) return $("#e").textContent = "Choose a country first.";
       if (!city) return $("#e").textContent = "Add the city.";
       $("#addS").disabled = true;
@@ -995,18 +1034,34 @@ function schoolPicker() {
       } catch (e) { $("#addS").disabled = false; $("#e").textContent = "Couldn’t add the school."; }
     };
   };
+  const search = async () => {
+    const raw = $("#q")?.value.trim() || "", q = fold(raw), country = ($("#ct")?.value || "").trim();
+    if (!country || country === "Egypt" || q.length < 3) { searching = false; return show(); }
+    const n = ++seq; searching = true; show();
+    let res = [];
+    try { res = await osmSchools(raw, country); } catch (e) {}
+    if (n !== seq) return;
+    found = res; foundFor = q; searching = false; show();
+  };
   const load = async () => {
     const country = ($("#ct")?.value || "").trim();
     if (!country || country === loadedFor) return show();
-    loadedFor = country; $("#res").innerHTML = `<li class="skeleton"></li>`;
+    loadedFor = country; found = []; foundFor = ""; $("#res").innerHTML = `<li class="skeleton"></li>`;
     try {
       const snap = await getDocs(query(collection(db, "schools"), where("country", "==", country), limit(1000)));
       if (loadedFor !== country) return;
-      schools = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
+      schools = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (country === "Egypt") {
+        if (!egSchools) egSchools = await fetch("schools-eg.json").then(r => r.json()).catch(() => []);
+        const have = new Set(schools.map(x => x.key));
+        for (const [name, city] of egSchools) { const key = fold(name); if (!have.has(key)) { have.add(key); schools.push({ id: "eg-" + schoolId(key), name, key, city, country, listed: true }); } }
+      }
+      schools.sort((a, b) => a.name.localeCompare(b.name));
     } catch (e) { schools = []; }
-    show();
+    show(); search();
   };
-  let t = 0; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(show, 120); };
+  let t = 0, t2 = 0;
+  $("#q").oninput = () => { clearTimeout(t); clearTimeout(t2); t = setTimeout(show, 120); t2 = setTimeout(search, 400); };
   countryPicker($("#ctSlot"), me.country || "").then(() => { const c = $("#ct"); if (c) c.onchange = load; load(); });
 }
 
