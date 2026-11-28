@@ -102,18 +102,18 @@ async function refreshPush() {
 async function pushBlock(el) {
   const st = await pushState();
   const text = {
-    off: "Turn on notifications to be told as soon as today’s quiz opens.",
+    off: "Get notified when it opens",
     on: "",
-    blocked: "Notifications are blocked for this site. Allow them in your browser’s site settings, then come back.",
-    "ios-install": "On iPhone, notifications only work from the Home Screen app. Tap Share, then Add to Home Screen, then open Clocked from there.",
-    unsupported: "This browser can’t show notifications. On Android, use Chrome."
+    blocked: "Notifications are off in your browser settings",
+    "ios-install": "Add Clocked to your Home Screen to get notified",
+    unsupported: ""
   }[st];
   if (!el || !text) return;
-  el.innerHTML = `<div class="push"><p>${text}</p>${st === "off" ? `<button class="btn" id="pushOn">Turn on notifications</button><p class="err" id="pushErr"></p>` : ""}</div>`;
+  el.innerHTML = `<div class="push"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><p>${text}</p>${st === "off" ? `<button class="btn primary small" id="pushOn">Turn on</button>` : ""}</div><p class="err" id="pushErr"></p>`;
   const b = el.querySelector("#pushOn");
   if (b) b.onclick = async () => {
     b.disabled = true;
-    try { if (await enablePush(false)) { el.innerHTML = `<div class="push"><p>Notifications are on.</p></div>`; onMessage(messaging, () => { if (!S.busy && S.tab === "today") render(); }); } else { b.disabled = false; pushBlock(el); } }
+    try { if (await enablePush(false)) { el.innerHTML = ""; onMessage(messaging, () => { if (!S.busy && S.tab === "today") render(); }); } else { b.disabled = false; pushBlock(el); } }
     catch (e) { b.disabled = false; el.querySelector("#pushErr").textContent = "Couldn’t turn on notifications. Try again."; }
   };
 }
@@ -152,10 +152,8 @@ async function countryPicker(el, current) {
 function signIn() {
   $("#dayTag").textContent = "";
   app.innerHTML = `<section class="hero space"><canvas class="globe" id="gl" aria-label="A rotating globe"></canvas></section>
-  <h1>Clocked</h1>
-  <p class="lead">A short daily quiz. It opens at a different time each day, and everyone answers the same 20 questions.</p>
-  <button class="btn primary" id="g">Continue with Google</button><p class="err" id="e"></p>
-  <ul class="facts"><li><strong>Get notified</strong><span>The quiz opens once a day between 15:00 and 22:00. You have 5 minutes to play on time.</span></li><li><strong>Answer 20 questions in 60 seconds</strong><span>One attempt per day. Correct answers earn points.</span></li><li><strong>See how you rank</strong><span>Compare results with your friends, your country and the world.</span></li></ul>`;
+  <div class="intro"><div class="wordmark">Clocked.</div><p>One quiz a day. Same moment for everyone.</p></div>
+  <button class="btn primary" id="g">Continue with Google</button><p class="err" id="e"></p>`;
   mountGlobe($("#gl"), g => g.showWorld());
   $("#g").onclick = async () => {
     const p = new GoogleAuthProvider();
@@ -167,10 +165,10 @@ function signIn() {
 function setup(user) {
   let photo = "";
   mountGlobe(null);
-  app.innerHTML = `<h1>Create your profile</h1><p class="lead">Your username is how friends find you. Your country places you on the country leaderboard.</p>
+  app.innerHTML = `<h1>Create your profile</h1>
   <div style="margin-top:24px" class="row"><span id="pv">${avatar({ name: user.displayName }, true)}</span><button class="btn line small" id="ph">Add photo</button></div>
   <label for="nm">Name</label><input type="text" id="nm" maxlength="30" value="${esc(user.displayName || "")}">
-  <label for="un">Username</label><input type="text" id="un" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="3–20 letters, numbers or _">
+  <label for="un">Username</label><input type="text" id="un" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="username">
   <label for="ct">Country</label><div id="ctSlot"></div>
   <p class="err" id="e"></p><button class="btn primary" id="go">Create profile</button>`;
   countryPicker($("#ctSlot"), "");
@@ -214,39 +212,133 @@ function start() {
 }
 
 const TABS = ["today", "board", "friends", "profile"];
+/* ---------- iOS-style page transitions ----------
+   tab:  both pages move a full screen width (like swiping between pages)
+   push: the new page slides in over the old one, which drifts left and dims
+   pop:  the reverse; can be dragged from anywhere with a finger            */
+const EASE = "cubic-bezier(.32,.72,0,1)";
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let nav = null;
+function pos(kind, dir, p, w) {
+  if (kind === "tab") return [-dir * p * w, dir * (1 - p) * w, 0];
+  if (kind === "push") return [-0.3 * w * p, w * (1 - p), p];
+  return [w * p, -0.3 * w * (1 - p), 1 - p];
+}
+function navStart(kind, dir, apply) {
+  if (nav) navDone(nav, true);
+  const r = app.getBoundingClientRect(), w = window.innerWidth;
+  const g = document.createElement("div");
+  g.className = "ghost";
+  while (app.firstChild) g.appendChild(app.firstChild);
+  Object.assign(g.style, { top: r.top + "px", left: r.left + "px", width: r.width + "px", zIndex: kind === "pop" ? 4 : 2 });
+  const dim = document.createElement("div"); dim.className = "dim";
+  document.body.append(g, dim);
+  g.classList.toggle("over", kind === "pop"); app.classList.toggle("over", kind === "push");
+  dim.style.zIndex = kind === "pop" ? 3 : 2;
+  const prev = { tab: S.tab, view: S.view.slice(), dir: app.dataset.dir };
+  app.dataset.dir = "none";
+  app.classList.add("moving"); app.style.zIndex = kind === "push" ? 4 : 1;
+  apply();
+  window.scrollTo(0, 0);
+  nav = { g, dim, kind, dir, w, p: 0, prev };
+  navSet(0);
+  return nav;
+}
+function navSet(p) {
+  const n = nav; if (!n) return;
+  n.p = Math.max(0, Math.min(1, p));
+  const [gx, ax, d] = pos(n.kind, n.dir, n.p, n.w);
+  n.g.style.transform = `translate3d(${gx}px,0,0)`;
+  app.style.transform = `translate3d(${ax}px,0,0)`;
+  n.dim.style.opacity = n.kind === "tab" ? 0 : (0.35 * d).toFixed(3);
+}
+function navFinish(commit, velocity) {
+  const n = nav; if (!n) return;
+  const target = commit ? 1 : 0, dist = Math.abs(target - n.p) * n.w;
+  const ms = reduced() ? 0 : Math.round(Math.min(520, Math.max(220, velocity ? dist / Math.max(Math.abs(velocity), 0.6) * 2.2 : 440)));
+  const [gx, ax, d] = pos(n.kind, n.dir, target, n.w);
+  for (const el of [n.g, app, n.dim]) el.style.transition = `transform ${ms}ms ${EASE}, opacity ${ms}ms ${EASE}`;
+  n.g.style.transform = `translate3d(${gx}px,0,0)`;
+  app.style.transform = `translate3d(${ax}px,0,0)`;
+  n.dim.style.opacity = n.kind === "tab" ? 0 : (0.35 * d).toFixed(3);
+  n.timer = setTimeout(() => navDone(n, commit), ms + 30);
+}
+function navDone(n, commit) {
+  clearTimeout(n.timer);
+  if (!commit) {
+    S.tab = n.prev.tab; S.view = n.prev.view;
+    app.innerHTML = ""; while (n.g.firstChild) app.appendChild(n.g.firstChild);
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === S.tab));
+    if (S.tab === "board" || S.tab === "today") render();
+  }
+  n.g.remove(); n.dim.remove();
+  app.classList.remove("moving", "over");
+  app.style.transition = app.style.transform = app.style.zIndex = "";
+  if (nav === n) nav = null;
+}
+function animateTo(kind, dir, apply) {
+  if (reduced()) { apply(); window.scrollTo(0, 0); return; }
+  navStart(kind, dir, apply);
+  requestAnimationFrame(() => requestAnimationFrame(() => navFinish(true)));
+}
 function goTab(tab, dir) {
   if (S.busy || !TABS.includes(tab)) return;
   if (tab === S.tab && !S.view.length) return window.scrollTo({ top: 0, behavior: "smooth" });
-  const d = dir || Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab));
-  S.tab = tab; S.view = [];
-  window.scrollTo(0, 0);
-  app.dataset.dir = d > 0 ? "l" : d < 0 ? "r" : "";
-  render();
+  const d = dir || Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab)) || 1;
+  animateTo("tab", d, () => { S.tab = tab; S.view = []; render(); });
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => goTab(t.dataset.tab));
 
-/* Swipe left/right to move between sections. On the leaderboard globe, swipe switches Friends / Country / World. */
-let touch = null;
+/* Drag horizontally anywhere: the page follows the finger. */
+let drag = null;
 document.addEventListener("touchstart", e => {
-  if (e.touches.length !== 1) return (touch = null);
+  if (e.touches.length !== 1 || nav || S.busy || !S.uid || location.hash === "#host") return (drag = null);
   const t = e.touches[0], el = e.target;
-  touch = { x: t.clientX, y: t.clientY, at: Date.now(), globe: !!el.closest?.(".hero.board"), skip: !!el.closest?.("input,select,textarea,.opts,.shot,.nosw") };
+  if (el.closest?.("input,select,textarea,.opts,.nosw")) return (drag = null);
+  drag = { x: t.clientX, y: t.clientY, globe: !!el.closest?.(".hero.board"), lock: null, hist: [[t.clientX, performance.now()]] };
 }, { passive: true });
-document.addEventListener("touchend", e => {
-  if (!touch || touch.skip || S.busy || !S.uid || location.hash === "#host") return (touch = null);
-  const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, fast = Date.now() - touch.at < 700, g = touch.globe;
-  touch = null;
-  if (!fast || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-  const step = dx < 0 ? 1 : -1;
-  if (S.view.length) { if (step < 0) back(); return; }
-  if (g && S.tab === "board") {
-    const modes = ["friends", "country", "world"], next = modes[modes.indexOf(S.board) + step];
+document.addEventListener("touchmove", e => {
+  if (!drag) return;
+  const t = e.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
+  drag.hist.push([t.clientX, performance.now()]); if (drag.hist.length > 6) drag.hist.shift();
+  if (!drag.lock) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (Math.abs(dy) >= Math.abs(dx)) { drag = null; return; }
+    drag.lock = true;
+    const dir = dx < 0 ? 1 : -1;
+    if (drag.globe && S.tab === "board" && !S.view.length) { drag.seg = dir; return; }
+    if (S.view.length) {
+      if (dir > 0) { drag = null; return; }
+      drag.dir = -1;
+      navStart("pop", -1, () => { S.view.pop(); render(); });
+    } else {
+      const next = TABS[TABS.indexOf(S.tab) + dir];
+      if (!next) { drag.edge = true; return; }
+      drag.dir = dir;
+      navStart("tab", dir, () => { S.tab = next; S.view = []; render(); });
+    }
+  }
+  if (drag.seg) return;
+  e.preventDefault();
+  if (drag.edge) { app.style.transform = `translate3d(${dx / 4}px,0,0)`; return; }
+  navSet(-dx * drag.dir / nav.w);
+}, { passive: false });
+const endDrag = () => {
+  const d = drag; drag = null;
+  if (!d || !d.lock) return;
+  if (d.seg) {
+    const modes = ["friends", "country", "world"], next = modes[modes.indexOf(S.board) + d.seg];
     if (next) app.querySelector(`.seg-b[data-m="${next}"]`)?.click();
     return;
   }
-  const next = TABS[TABS.indexOf(S.tab) + step];
-  if (next) goTab(next, step);
-}, { passive: true });
+  if (d.edge) { app.style.transition = `transform 380ms ${EASE}`; app.style.transform = ""; setTimeout(() => { app.style.transition = ""; }, 400); return; }
+  if (!nav) return;
+  const [a, b] = [d.hist[0], d.hist[d.hist.length - 1]];
+  const v = (b[0] - a[0]) / Math.max(1, b[1] - a[1]) * -d.dir;
+  navFinish(nav.p > 0.4 || (v > 0.35 && nav.p > 0.05), v);
+};
+document.addEventListener("touchend", endDrag, { passive: true });
+document.addEventListener("touchcancel", endDrag, { passive: true });
 addEventListener("hashchange", () => render());
 
 function render() {
@@ -264,6 +356,12 @@ function render() {
 }
 
 /* ---------- Today ---------- */
+function clockFace() {
+  const d = new Date(), h = d.getHours() % 12, m = d.getMinutes(), sec = d.getSeconds();
+  const ticks = Array.from({ length: 12 }, (_, k) => `<line x1="50" y1="8" x2="50" y2="${k % 3 ? 12 : 15}" transform="rotate(${k * 30} 50 50)"/>`).join("");
+  return `<svg class="face" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/>${ticks}
+  <line class="hh" x1="50" y1="50" x2="50" y2="28" style="--r:${h * 30 + m / 2}deg"/><line class="mh" x1="50" y1="50" x2="50" y2="17" style="--r:${m * 6 + sec / 10}deg"/><line class="sh" x1="50" y1="56" x2="50" y2="14" style="--r:${sec * 6}deg"/><circle cx="50" cy="50" r="2.6" class="hub"/></svg>`;
+}
 async function todayTab() {
   const D = dayInfo(), now = Date.now();
   if (D.num >= 1 && now >= D.drop) {
@@ -272,11 +370,9 @@ async function todayTab() {
     if (mine.exists()) return results(D, mine.data());
   }
   if (D.num < 1 || now < D.drop) {
-    app.innerHTML = `<section class="card status"><span class="pill">${D.num < 1 ? "Starts tomorrow" : "Not open yet"}</span><h1>Today’s quiz</h1><p>${D.num < 1 ? "The first quiz opens tomorrow at a random time between 15:00 and 22:00." : "Opens at a random time between 15:00 and 22:00. You’ll have 5 minutes to play on time."}</p></section>
+    app.innerHTML = `<section class="idle">${clockFace()}<h1>${D.num < 1 ? "Starts tomorrow" : "Not open yet"}</h1><p class="sub">${D.num < 1 ? "Tomorrow" : "Today"} · 15:00–22:00</p></section>
     <div id="pushSlot"></div>
-    <h2>How it works</h2>
-    <ul class="facts"><li><strong>Same questions for everyone</strong><span>All players get the same ${NQ} questions at the same time.</span></li><li><strong>${GAME.seconds} seconds, one attempt</strong><span>Each correct answer earns points. Ties go to the faster player.</span></li><li><strong>Results after the window closes</strong><span>Add a photo to your result. Friends’ results appear once the 5 minutes are up.</span></li></ul>
-    <button class="btn line" id="prac">Try a practice round</button><p class="note">Practice rounds don’t count towards your points.</p>`;
+    <button class="btn line" id="prac">Practice round</button>`;
     $("#prac").onclick = () => play(practiceSet(), null);
     pushBlock($("#pushSlot"));
     if (D.num >= 1) ticker = setInterval(() => { if (Date.now() >= D.drop && !S.busy && S.tab === "today") render(); }, 5000);
@@ -284,9 +380,9 @@ async function todayTab() {
   }
   const late = now > D.close;
   app.innerHTML = (late
-    ? `<section class="card status"><span class="pill muted">Opened at ${clock(D.drop)}</span><h1>Today’s quiz</h1><p>You can still play today. Your result will be marked late and won’t include the on-time bonus.</p></section>`
-    : `<section class="card status live"><span class="pill">Open now</span><h1>Today’s quiz is open</h1><div class="count" id="cd">${fmt(D.close - now)}</div><p>left to play on time</p></section>`)
-    + `<button class="btn primary" id="go">Start quiz</button><p class="note">${NQ} questions · ${GAME.seconds} seconds · one attempt</p>`;
+    ? `<section class="card status"><span class="pill muted">Opened at ${clock(D.drop)}</span><h1>Play late</h1></section>`
+    : `<section class="card status live"><span class="pill">Open now</span><div class="count" id="cd">${fmt(D.close - now)}</div></section>`)
+    + `<button class="btn primary" id="go">Start</button><p class="note center-t">${NQ} questions · ${GAME.seconds}s</p>`;
   $("#go").onclick = () => play(questionsFor(D.num), D);
   if (!late) ticker = setInterval(() => { const l = D.close - Date.now(); if (l <= 0) return render(); const c = $("#cd"); if (c) c.textContent = fmt(l); }, 500);
 }
@@ -339,8 +435,7 @@ function countUp() {
 
 function selfie(r, D) {
   app.innerHTML = scoreCard(r, r.practice ? "Practice result" : "Your result") + `
-  <p class="lead">Add a photo to your result. You can take one photo.</p>
-  <div class="shot">Front camera</div><button class="btn primary" id="snap">Take photo</button><button class="btn line" id="skip">${r.practice ? "Done" : "Continue without a photo"}</button><p class="err" id="e"></p>`;
+  <div class="shot"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div><button class="btn primary" id="snap">Take photo</button><button class="btn line" id="skip">${r.practice ? "Done" : "Skip"}</button><p class="err" id="e"></p>`;
   countUp();
   $("#skip").onclick = async () => {
     if (!D) { S.busy = false; return render(); }
@@ -371,9 +466,9 @@ async function results(D, mine) {
   const post = (p, k) => { const who = S.people[p.uid] || {}; return `<article class="post" style="animation-delay:${k * 60}ms"><div class="row"><span class="rank">${k + 1}</span>${avatar(who)}<div class="who"><b>${esc(who.name)}${p.uid === S.uid ? " (you)" : ""}${og(who)}</b><span>${p.late ? `${p.lateMin} min late` : "On time"} · ${p.secs}s</span></div><div class="val">${p.score}/${NQ}</div></div>
     ${safeImg(p.selfie) ? `<div class="shot"><img src="${safeImg(p.selfie)}" alt="${esc(who.name)}’s photo"></div>` : ""}</article>`; };
   app.innerHTML = scoreCard(mine, `Day ${D.num} · ${mine.late ? `${mine.lateMin} min late` : "On time"}`) + `
-  <button class="btn line" id="card">Create share image</button>
-  <h2>Today’s results</h2>${open ? `<p class="lead">Results appear at ${clock(D.close)}, when the window closes.</p>` : !S.friends.length ? `<p class="lead">Add friends to compare today’s results.</p>` : all.map(post).join("")}
-  ${!open && waiting.length ? `<p class="note">Not played yet: ${waiting.map(u => esc(S.people[u]?.name || "Someone")).join(", ")}</p>` : ""}`;
+  <button class="btn line" id="card">Share</button>
+  <h2>Friends</h2>${open ? `<p class="sub">Unlocks at ${clock(D.close)}</p>` : !S.friends.length ? `<p class="sub">No friends yet</p>` : all.map(post).join("")}
+  ${!open && waiting.length ? `<p class="sub">Waiting on ${waiting.map(u => esc(S.people[u]?.name || "someone")).join(", ")}</p>` : ""}`;
   countUp();
   $("#card").onclick = () => showCard(mine, mine.selfie, D);
   if (open) ticker = setInterval(() => { if (Date.now() >= D.close && !S.busy && S.tab === "today") render(); }, 5000);
@@ -397,7 +492,8 @@ function showCard(r, shot, D) {
     x.fillStyle = "#9db8e8"; x.font = `500 44px ${F}`; x.fillText(`${r.secs}s · ${me.name ? me.name + " · " : ""}${tierFor(me.points).name}`, px, py + ph + 250);
     const sq = 30, gap = 9, gx = W - px - (10 * sq + 9 * gap);
     r.grid.forEach((g, k) => { x.fillStyle = g === 1 ? "#7dd3fc" : g === 2 ? "#3a4d73" : "#1c2f55"; x.beginPath(); x.roundRect(gx + (k % 10) * (sq + gap), py + ph + 92 + Math.floor(k / 10) * (sq + gap), sq, sq, 6); x.fill(); });
-    app.innerHTML = `<img class="card-img" src="${c.toDataURL("image/jpeg", .9)}" alt="Result image"><p class="note">Press and hold the image to save or share it.</p><button class="btn primary" id="bk">Done</button>`;
+    app.innerHTML = `<img class="card-img" src="${c.toDataURL("image/jpeg", .9)}" alt="Result image">${navigator.canShare ? `<button class="btn primary" id="sh">Share</button>` : ""}<button class="btn line" id="bk">Done</button>`;
+    if ($("#sh")) $("#sh").onclick = () => c.toBlob(b => { const f = new File([b], "clocked.jpg", { type: "image/jpeg" }); const d = { files: [f] }; if (navigator.canShare(d)) navigator.share(d).catch(() => {}); }, "image/jpeg", .9);
     $("#bk").onclick = () => { S.busy = false; render(); };
   };
   S.busy = true;
@@ -433,12 +529,12 @@ async function loadBoard() {
     if (mode === "friends") {
       await loadPeople(S.friends);
       rows = [S.uid, ...S.friends].map(u => S.people[u]).filter(Boolean).sort((a, b) => (b.points || 0) - (a.points || 0));
-      sub = S.friends.length ? "You and your friends, by total points." : "Add friends from the Friends tab to compare points.";
+      sub = "";
       globe?.showWorld([...new Set(rows.map(p => p.country).filter(Boolean))]);
     } else if (mode === "country") {
       if (!me.country) {
         globe?.showWorld();
-        $("#sub").textContent = "Choose your country to see its leaderboard.";
+        $("#sub").textContent = "";
         $("#lb").innerHTML = "";
         $("#extra").innerHTML = `<div id="ctSlot"></div><button class="btn primary" id="saveCt">Save country</button><p class="err" id="e"></p>`;
         countryPicker($("#ctSlot"), "");
@@ -448,18 +544,18 @@ async function loadBoard() {
       globe?.focusCountry(me.country);
       const snap = await getDocs(query(collection(db, "users"), where("country", "==", me.country), limit(300)));
       rows = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.points || 0) - (a.points || 0));
-      sub = `Top players in ${me.country}, by total points.`;
+      sub = "";
     } else {
       globe?.showWorld();
       const snap = await getDocs(query(collection(db, "users"), orderBy("points", "desc"), limit(50)));
       rows = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
-      sub = "Top 50 players worldwide, by total points.";
+      sub = "";
       if (S.board === "world") globe?.showWorld([...new Set(rows.map(p => p.country).filter(Boolean))]);
     }
-  } catch (e) { sub = "Couldn’t load the leaderboard. Please try again."; }
+  } catch (e) { sub = "Couldn’t load. Pull down to retry."; }
   if (S.tab !== "board" || S.board !== mode || !$("#lb")) return;
   const top = rows.slice(0, 50), myIdx = rows.findIndex(p => p.uid === S.uid);
-  $("#sub").textContent = sub;
+  $("#sub").textContent = sub; $("#sub").hidden = !sub;
   $("#lb").innerHTML = top.map((p, k) => personRow(p, k, pts(p)).replace("<li ", `<li class="${p.uid === S.uid ? "me" : ""}" `)).join("")
     + (myIdx >= 50 ? personRow(rows[myIdx], myIdx, pts(rows[myIdx])).replace("<li ", '<li class="me" ') : "");
   rows.forEach(p => { if (!S.people[p.uid]) S.people[p.uid] = p; });
@@ -469,14 +565,15 @@ async function loadBoard() {
 /* ---------- Friends ---------- */
 function friendsTab() {
   const list = S.friends.map(u => S.people[u]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
-  const person = (p, right) => `<li data-u="${esc(p.uid)}">${avatar(p)}<div class="who"><b>${esc(p.name)}${og(p)}</b><span>@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</span></div>${right}</li>`;
-  app.innerHTML = `<h1>Friends</h1><p class="lead">Add friends by username to compare daily results and points.</p>
-  <label for="find">Username</label><div class="row"><input type="text" id="find" autocapitalize="none" autocomplete="off" placeholder="e.g. sara_k"><button class="btn primary small" id="add">Add</button></div><p class="err" id="e"></p>
-  ${S.requestsIn.length ? `<h2>Requests</h2><ul class="list">${S.requestsIn.filter(u => S.people[u]).map(u => person(S.people[u], `<div class="row reqbtns"><button class="btn primary small" data-acc="${esc(u)}">Accept</button><button class="btn line small" data-dec="${esc(u)}">Decline</button></div>`)).join("")}</ul>` : ""}
-  <h2>Your friends</h2>
-  ${list.length ? `<ul class="list">${list.map(p => person(p, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`)).join("")}</ul>` : `<p class="note">No friends yet. Share your username: <b>@${esc(S.me?.username)}</b></p>`}
-  ${S.requestsOut.length ? `<h2>Sent requests</h2><ul class="list">${S.requestsOut.filter(u => S.people[u]).map(u => person(S.people[u], `<button class="btn line small" data-can="${esc(u)}">Cancel</button>`)).join("")}</ul>` : ""}`;
+  const person = (p, right, short) => `<li data-u="${esc(p.uid)}">${avatar(p)}<div class="who"><b>${esc(p.name)}${og(p)}</b><span>@${esc(p.username)}${p.country && !short ? " · " + esc(p.country) : ""}</span></div>${right}</li>`;
+  app.innerHTML = `<h1>Friends</h1>
+  <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="text" id="find" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="Add a username" aria-label="Add a friend by username"><button id="add" class="addbtn" aria-label="Send request">Add</button></div><p class="err" id="e"></p>
+  ${S.requestsIn.length ? `<h2>Requests</h2><ul class="list">${S.requestsIn.filter(u => S.people[u]).map(u => person(S.people[u], `<div class="row reqbtns"><button class="btn primary small" data-acc="${esc(u)}">Accept</button><button class="btn line small" data-dec="${esc(u)}">Decline</button></div>`, true)).join("")}</ul>` : ""}
+  <h2>Friends${list.length ? ` <span class="cnt">${list.length}</span>` : ""}</h2>
+  ${list.length ? `<ul class="list">${list.map(p => person(p, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`)).join("")}</ul>` : `<div class="empty"><p>No friends yet</p><button class="btn primary" id="invite">Invite friends</button></div>`}
+  ${S.requestsOut.length ? `<h2>Sent</h2><ul class="list">${S.requestsOut.filter(u => S.people[u]).map(u => person(S.people[u], `<button class="btn line small" data-can="${esc(u)}">Cancel</button>`)).join("")}</ul>` : ""}`;
   $("#add").onclick = addFriend;
+  if ($("#invite")) $("#invite").onclick = invite;
   $("#find").onkeydown = e => { if (e.key === "Enter") addFriend(); };
   linkRows(app);
   app.querySelectorAll("[data-acc]").forEach(b => b.onclick = e => { e.stopPropagation(); accept(b.dataset.acc); });
@@ -485,10 +582,15 @@ function friendsTab() {
   mutualsInto(app);
 }
 
+function invite() {
+  const url = location.origin + location.pathname, text = `Add me on Clocked: @${S.me?.username || ""}`;
+  if (navigator.share) navigator.share({ title: "Clocked", text, url }).catch(() => {});
+  else navigator.clipboard?.writeText(`${text} ${url}`).then(() => { const e = $("#e"); if (e) e.textContent = "Link copied"; });
+}
 async function addFriend() {
   const e = $("#e"), un = $("#find").value.trim().toLowerCase().replace(/^@/, "");
   e.textContent = "";
-  if (!/^[a-z0-9_]{3,20}$/.test(un)) return e.textContent = "Enter a username.";
+  if (!/^[a-z0-9_]{3,20}$/.test(un)) return e.textContent = un ? "Usernames are 3–20 letters, numbers or _" : "";
   const s = await getDoc(doc(db, "usernames", un));
   if (!s.exists()) return e.textContent = "No one has that username.";
   const them = s.data().uid;
@@ -498,7 +600,7 @@ async function addFriend() {
   if (S.requestsOut.includes(them)) return e.textContent = "Request already sent.";
   const b = writeBatch(db);
   b.set(doc(db, "requests", `${S.uid}_${them}`), { from: S.uid, to: them, at: serverTimestamp() });
-  try { await b.commit(); $("#find").value = ""; } catch (err) { e.textContent = "Couldn’t send the request."; }
+  try { await b.commit(); $("#find").value = ""; e.textContent = "Request sent"; } catch (err) { e.textContent = "Couldn’t send the request."; }
 }
 async function accept(them) {
   const b = writeBatch(db);
@@ -539,13 +641,16 @@ async function mutualsInto(root) {
     } catch (e) {}
   }
 }
-function openUser(uid) { if (!uid) return; if (uid === S.uid && !S.view.length) return goTab("profile"); S.view.push({ uid }); app.dataset.dir = "l"; window.scrollTo(0, 0); render(); }
-function openList(uid, kind) { S.view.push({ uid, list: kind }); app.dataset.dir = "l"; window.scrollTo(0, 0); render(); }
-function back() { S.view.pop(); app.dataset.dir = "r"; render(); }
+function push(v) { animateTo("push", 1, () => { S.view.push(v); render(); }); }
+function openUser(uid) { if (!uid) return; if (uid === S.uid && !S.view.length) return goTab("profile"); push({ uid }); }
+function openList(uid, kind) { push({ uid, list: kind }); }
+function back() { if (S.view.length) animateTo("pop", -1, () => { S.view.pop(); render(); }); }
 
+const backBtn = () => `<button class="backbtn" id="bk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button>`;
 async function userPage(v) {
+  if (v.settings) return settingsPage();
   const uid = v.uid;
-  app.innerHTML = `<button class="backbtn" id="bk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button><div id="up"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
+  app.innerHTML = `${backBtn()}<div id="up"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
   $("#bk").onclick = back;
   try {
     if (!S.people[uid] || uid !== S.uid) { const s = await getDoc(doc(db, "users", uid)); if (s.exists()) S.people[uid] = { uid, ...s.data() }; }
@@ -560,57 +665,64 @@ async function userPage(v) {
     const row = q => `<li data-u="${esc(q.uid)}">${avatar(q)}<div class="who"><b>${esc(q.name)}${q.uid === S.uid ? " (you)" : ""}${og(q)}</b><span>@${esc(q.username)}${q.country ? " · " + esc(q.country) : ""}</span></div><div class="val">${(q.points || 0).toLocaleString("en")}<small>points</small></div></li>`;
     if (v.list) {
       const title = v.list === "mutual" ? "Mutual friends" : uid === S.uid ? "Your friends" : `${esc(p.name)}’s friends`;
-      $("#up").innerHTML = `<h1>${title}</h1><p class="lead">${rows.length} ${rows.length === 1 ? "person" : "people"}</p>
-      ${rows.length ? `<ul class="list">${rows.map(row).join("")}</ul>` : `<p class="note">${v.list === "mutual" ? "No mutual friends yet." : "No friends yet."}</p>`}`;
+      $("#up").innerHTML = `<h1>${title} <span class="cnt">${rows.length}</span></h1>
+      ${rows.length ? `<ul class="list">${rows.map(row).join("")}</ul>` : `<p class="sub">${v.list === "mutual" ? "No mutual friends" : "No friends yet"}</p>`}`;
       linkRows($("#up")); if (v.list !== "mutual") mutualsInto($("#up"));
       return;
     }
     const t = tierFor(p.points || 0), isFriend = S.friends.includes(uid), me = uid === S.uid;
     const pending = S.requestsOut.includes(uid), incoming = S.requestsIn.includes(uid);
-    $("#up").innerHTML = `<div class="row" style="margin-top:16px">${avatar(p, true)}<div><h1 style="margin:0">${esc(p.name)}${og(p)}</h1><p class="lead">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p></div></div>
+    $("#up").innerHTML = `${profileHead(p, theirs.length, false)}
     ${!me && mutual.length ? `<button class="mutline" id="mut"><span class="avs">${mutual.slice(0, 3).map(u => avatar(S.people[u])).join("")}</span><span>Friends with ${mutual.slice(0, 2).map(u => `<b>${esc(S.people[u]?.name || "")}</b>`).join(mutual.length === 2 ? " and " : ", ")}${mutual.length > 2 ? ` and ${mutual.length - 2} more` : ""}</span></button>` : ""}
-    <div class="stats"><div><b>${(p.points || 0).toLocaleString("en")}</b><span>Points</span></div><div><b>${esc(t.name)}</b><span>Tier</span></div><button class="stat" id="fr"><b>${theirs.length}</b><span>Friends</span></button></div>
-    <div class="stats two"><div><b>${p.played || 0}</b><span>Days played</span></div>${me ? `<div><b>${Number.isInteger(p.num) ? "#" + p.num : "—"}</b><span>Player number</span></div>` : `<button class="stat" id="mf"><b>${mutual.length}</b><span>Mutual friends</span></button>`}</div>
-    ${isOG(p) ? `<section class="card ogcard"><span class="og big">OG</span><div><b>Player #${p.num}</b><span>One of the first 100 players on Clocked.</span></div></section>` : ""}
-    ${me ? "" : isFriend ? `<p class="note">You’re friends.</p>` : incoming ? `<button class="btn primary" id="acc">Accept friend request</button>` : pending ? `<button class="btn line" disabled>Request sent</button>` : `<button class="btn primary" id="addu">Add friend</button>`}<p class="err" id="e"></p>`;
+    ${me ? "" : isFriend ? `<button class="btn line" disabled>Friends</button>` : incoming ? `<button class="btn primary" id="acc">Accept request</button>` : pending ? `<button class="btn line" disabled>Requested</button>` : `<button class="btn primary" id="addu">Add friend</button>`}<p class="err" id="e"></p>
+    <section class="card tiercard"><span class="pill">${esc(t.name)}</span><p>${(p.points || 0).toLocaleString("en")} points</p></section>`;
     $("#fr").onclick = () => openList(uid, "friends");
-    if ($("#mf")) $("#mf").onclick = () => openList(uid, "mutual");
     if ($("#mut")) $("#mut").onclick = () => openList(uid, "mutual");
     if ($("#acc")) $("#acc").onclick = async () => { await accept(uid); render(); };
     if ($("#addu")) $("#addu").onclick = async () => {
       $("#addu").disabled = true;
-      try { await setDoc(doc(db, "requests", `${S.uid}_${uid}`), { from: S.uid, to: uid, at: serverTimestamp() }); $("#addu").textContent = "Request sent"; }
+      try { await setDoc(doc(db, "requests", `${S.uid}_${uid}`), { from: S.uid, to: uid, at: serverTimestamp() }); $("#addu").textContent = "Requested"; }
       catch (e) { $("#addu").disabled = false; $("#e").textContent = "Couldn’t send the request."; }
     };
   } catch (e) { if ($("#up")) $("#up").innerHTML = `<p class="note">Couldn’t load this profile. Please try again.</p>`; }
 }
 
 /* ---------- Profile ---------- */
+function profileHead(p, friendsN, mineSelf) {
+  return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${isOG(p) ? `<span class="ogchip"><span class="og">OG</span>Player #${p.num}</span>` : ""}
+  <div class="nums"><div><b>${(p.points || 0).toLocaleString("en")}</b><span>Points</span></div><button id="${mineSelf ? "myFriends" : "fr"}"><b>${friendsN}</b><span>Friends</span></button><div><b>${p.played || 0}</b><span>Days</span></div></div></section>`;
+}
 function profileTab() {
   const me = S.me; if (!me) return;
   const t = tierFor(me.points || 0);
-  app.innerHTML = `<div style="margin-top:24px" class="row">${avatar(me, true)}<div><h1 style="margin:0">${esc(me.name)}</h1><p class="lead">@${esc(me.username)}${me.country ? " · " + esc(me.country) : ""}</p></div></div>
-  ${isOG(me) ? `<section class="card ogcard"><span class="og big">OG</span><div><b>Player #${me.num}</b><span>One of the first 100 players on Clocked. This badge is permanent.</span></div></section>` : Number.isInteger(me.num) ? `<p class="lead">Player #${me.num}</p>` : ""}
-  <section class="card tiercard"><span class="pill">Current tier</span><div class="tiername">${esc(t.name)}</div>
-  ${t.next ? `<div class="meter"><span style="width:${Math.round(t.progress * 100)}%"></span></div><p>${(t.next.min - (me.points || 0)).toLocaleString("en")} points to ${esc(t.next.name)}</p>` : `<p>Highest tier reached.</p>`}</section>
-  <div class="stats"><div><b>${(me.points || 0).toLocaleString("en")}</b><span>Points</span></div><div><b>${me.played || 0}</b><span>Days played</span></div><button class="stat" id="myFriends"><b>${S.friends.length}</b><span>Friends</span></button></div>
-  <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}<small>points</small></div></li>`).join("")}</ul>
-  <p class="note">Each day: 10 points per correct answer, 20 for playing on time, and 50 for a perfect ${NQ}/${NQ}.</p>
-  <h2>Settings</h2>
-  <label for="ct">Country</label><div id="ctSlot"></div><button class="btn line" id="saveCt">Update country</button>
-  <div id="pushSlot"></div><button class="btn line" id="ph">Change photo</button><button class="btn line" id="out">Sign out</button><p class="err" id="e"></p>`;
-  countryPicker($("#ctSlot"), me.country || "");
-  pushBlock($("#pushSlot"));
+  app.innerHTML = `<div class="bar-r"><button class="iconbtn" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+  ${profileHead(me, S.friends.length, true)}
+  <section class="card tiercard"><span class="pill">${esc(t.name)}</span>
+  ${t.next ? `<div class="meter"><span style="width:${Math.round(t.progress * 100)}%"></span></div><p>${(t.next.min - (me.points || 0)).toLocaleString("en")} to ${esc(t.next.name)}</p>` : `<p>Top tier</p>`}</section>
+  <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}</div></li>`).join("")}</ul>`;
   $("#myFriends").onclick = () => openList(S.uid, "friends");
-  $("#saveCt").onclick = async () => { const c = ($("#ct")?.value || "").trim(); if (!c) return $("#e").textContent = "Please choose a country."; try { await updateDoc(doc(db, "users", S.uid), { country: c }); } catch (err) { $("#e").textContent = "Couldn’t save the country."; } };
+  $("#gear").onclick = () => push({ settings: true });
+}
+function settingsPage() {
+  const me = S.me || {};
+  app.innerHTML = `${backBtn()}<h1>Settings</h1>
+  <h2>Profile</h2><button class="row-btn" id="ph">${avatar(me)}<span>Change photo</span></button>
+  <label for="ct">Country</label><div id="ctSlot"></div><button class="btn line" id="saveCt">Save country</button>
+  <h2>Notifications</h2><div id="pushSlot"></div>
+  <h2>Scoring</h2><ul class="list plain"><li><div class="who"><b>Correct answer</b></div><div class="val">10</div></li><li><div class="who"><b>On time</b></div><div class="val">20</div></li><li><div class="who"><b>Perfect ${NQ}/${NQ}</b></div><div class="val">50</div></li></ul>
+  <button class="btn line danger" id="out">Sign out</button><p class="err" id="e"></p>`;
+  $("#bk").onclick = back;
+  countryPicker($("#ctSlot"), me.country || "");
+  pushState().then(st => { const el = $("#pushSlot"); if (!el) return; if (st === "on") el.innerHTML = `<p class="sub">On</p>`; else if (st === "unsupported") el.innerHTML = `<p class="sub">Not available in this browser</p>`; else pushBlock(el); });
+  $("#saveCt").onclick = async () => { const c = ($("#ct")?.value || "").trim(); if (!c) return; try { await updateDoc(doc(db, "users", S.uid), { country: c }); $("#e").textContent = "Saved"; } catch (err) { $("#e").textContent = "Couldn’t save the country."; } };
   $("#ph").onclick = async () => {
     const f = await pickFile($("#pic")); if (!f) return;
-    try { await updateDoc(doc(db, "users", S.uid), { avatar: await shrink(f, 256, true) }); } catch (err) { $("#e").textContent = "Couldn’t save the photo."; }
+    try { await updateDoc(doc(db, "users", S.uid), { avatar: await shrink(f, 256, true) }); $("#e").textContent = "Photo updated"; } catch (err) { $("#e").textContent = "Couldn’t save the photo."; }
   };
   $("#out").onclick = async () => {
     const t = local.get("clocked-token");
     if (t) { await deleteDoc(doc(db, "tokens", t)).catch(() => {}); local.set("clocked-token", null); }
-    signOut(auth);
+    S.view = []; signOut(auth);
   };
 }
 
