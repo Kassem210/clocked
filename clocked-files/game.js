@@ -13,13 +13,19 @@ function cairo(t) {
   return { y: p.year, m: p.month, d: p.day, off };
 }
 
+// Quiz times the admin set for specific days ({ "2026-12-01": "20:30" }), loaded from the database.
+let OVR = {};
+export const setOverrides = o => { OVR = o || {}; };
+
 // Everything about one day's drop, computed the same way on every phone.
 export function dayInfo(t = Date.now()) {
   const c = cairo(t);
   const key = `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
   const [ly, lm, ld] = GAME.launch;
   const num = Math.round((Date.UTC(c.y, c.m - 1, c.d) - Date.UTC(ly, lm - 1, ld)) / 864e5) + 1;
-  const mins = GAME.earliest + hash("drop" + key) % (GAME.latest - GAME.earliest + 1);
+  const fixed = OVR[key];
+  const mins = typeof fixed === "string" && /^\d{2}:\d{2}$/.test(fixed) ? +fixed.slice(0, 2) * 60 + +fixed.slice(3)
+    : GAME.earliest + hash("drop" + key) % (GAME.latest - GAME.earliest + 1);
   const drop = Date.UTC(c.y, c.m - 1, c.d) + mins * 60000 - c.off;
   return { key, num, drop, close: drop + GAME.windowMinutes * 60000 };
 }
