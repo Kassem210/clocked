@@ -967,12 +967,13 @@ function uniPicker() {
 // Everywhere else, schools come from OpenStreetMap as you type. Players can still add a missing school.
 let egSchools = null, regionCodes = null;
 const schoolId = key => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
-const COUNTRY_ALIAS = { "United States of America": "US", "Dem. Rep. Congo": "CD", "Central African Rep.": "CF", "Bosnia and Herz.": "BA", "Dominican Rep.": "DO", "Eq. Guinea": "GQ", "S. Sudan": "SS", "W. Sahara": "EH", "Solomon Is.": "SB", "Falkland Is.": "FK", "N. Cyprus": "CY", "Somaliland": "SO", "eSwatini": "SZ", "Fr. S. Antarctic Lands": "TF", "Macedonia": "MK", "Kosovo": "XK", "Côte d'Ivoire": "CI", "Palestine": "PS", "Timor-Leste": "TL", "Czechia": "CZ", "Turkey": "TR", "Russia": "RU" };
+const COUNTRY_ALIAS = { "United States of America": "US", "Dem. Rep. Congo": "CD", "Central African Rep.": "CF", "Bosnia and Herz.": "BA", "Dominican Rep.": "DO", "Eq. Guinea": "GQ", "S. Sudan": "SS", "W. Sahara": "EH", "Solomon Is.": "SB", "Falkland Is.": "FK", "N. Cyprus": "CY", "Somaliland": "SO", "eSwatini": "SZ", "Fr. S. Antarctic Lands": "TF", "Macedonia": "MK", "Kosovo": "XK", "Côte d'Ivoire": "CI", "Palestine": "PS", "Timor-Leste": "TL", "Czechia": "CZ", "Turkey": "TR", "Russia": "RU", "Myanmar": "MM", "Congo": "CG", "Trinidad and Tobago": "TT" };
+const OLD_CODES = new Set(["AN", "BU", "CS", "DD", "DY", "FX", "HV", "NH", "RH", "SU", "TP", "UK", "VD", "YD", "YU", "ZR"]);
 function regionCode(name) {
   if (COUNTRY_ALIAS[name]) return COUNTRY_ALIAS[name];
   if (!regionCodes) {
     regionCodes = {};
-    try { const dn = new Intl.DisplayNames(["en"], { type: "region" }); for (let i = 65; i < 91; i++) for (let j = 65; j < 91; j++) { const c = String.fromCharCode(i, j); try { const n = dn.of(c); if (n && n !== c) regionCodes[fold(n)] = c; } catch (e) {} } } catch (e) {}
+    try { const dn = new Intl.DisplayNames(["en"], { type: "region" }); for (let i = 65; i < 91; i++) for (let j = 65; j < 91; j++) { const c = String.fromCharCode(i, j); if (OLD_CODES.has(c)) continue; try { const n = dn.of(c); if (n && n !== c) regionCodes[fold(n)] = c; } catch (e) {} } } catch (e) {}
   }
   return regionCodes[fold(name)] || "";
 }
