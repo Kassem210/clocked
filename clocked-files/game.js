@@ -1,5 +1,5 @@
 // Pure game logic: no Firebase, no DOM. Safe to test in Node.
-import { POOL } from "./questions.js";
+import { PRACTICE } from "./practice.js";
 import { GAME } from "./config.js";
 
 export const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -27,15 +27,9 @@ export function dayInfo(t = Date.now()) {
 export const clock = ts => new Intl.DateTimeFormat("en-GB", { timeZone: GAME.timezone, hour: "2-digit", minute: "2-digit" }).format(ts);
 export const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-export function questionsFor(num) {
-  const n = GAME.questions, order = shuffle(POOL.map((_, i) => i), rng(42));
-  const start = ((((num - 1) % 7) + 7) % 7) * n;
-  return Array.from({ length: n }, (_, i) => POOL[order[(start + i) % order.length]])
-    .map((q, i) => ({ q: q[0], a: q[1], opts: shuffle(q.slice(1), rng(num * 1000 + i)) }));
-}
 export function practiceSet() {
   const r = rng(Date.now() % 1e9);
-  return shuffle(POOL, r).slice(0, GAME.questions).map(q => ({ q: q[0], a: q[1], opts: shuffle(q.slice(1), r) }));
+  return shuffle(PRACTICE, r).slice(0, GAME.questions).map(q => ({ q: q[0], a: q[1], opts: shuffle(q.slice(1), r) }));
 }
 
 // Points for one play: 10 per correct answer, +20 for playing on time, +50 for a perfect round. Max 270.
