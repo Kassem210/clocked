@@ -215,10 +215,10 @@ async function claimRefs(pending) {
   }
   claimingRefs = false;
 }
-function toast(html) {
+function toast(html, ms = 3200) {
   const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html;
   document.body.appendChild(t); requestAnimationFrame(() => t.classList.add("in"));
-  setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 400); }, 3200);
+  setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 400); }, ms);
 }
 function start() {
   $("#tabs").classList.remove("hidden");
@@ -674,7 +674,7 @@ function friendsTab() {
 function invite() {
   const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : ""), text = `Add me on Clocked: @${S.me?.username || ""}`;
   if (navigator.share) navigator.share({ title: "Clocked", text, url }).catch(() => {});
-  else navigator.clipboard?.writeText(`${text} ${url}`).then(() => toast("Invite link copied"));
+  else (navigator.clipboard ? navigator.clipboard.writeText(`${text} ${url}`) : Promise.reject()).then(() => toast("Invite link copied")).catch(() => toast(`Your invite link: <span class="sel">${esc(url)}</span>`, 9000));
 }
 async function addFriend() {
   const e = $("#e"), un = $("#find").value.trim().toLowerCase().replace(/^@/, "");
