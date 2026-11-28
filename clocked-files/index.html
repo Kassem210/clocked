@@ -208,6 +208,11 @@ h2 .cnt,h1 .cnt{color:var(--mute);font-weight:600}
 .subseg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .list li.unihead{border:0;padding:10px 4px 6px}.list li.unihead b{font-size:17px}
 .edu b{color:var(--ink)}
+.invite-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;margin-top:14px;padding:14px 16px;border-radius:16px;background:var(--accent);color:#fff;cursor:pointer}
+.invite-row span{flex:1}.invite-row b{display:block;font-size:16px}.invite-row small{font-size:13px;opacity:.85}
+.invite-row svg{width:22px;height:22px;flex:none}.invite-row:active{transform:scale(.98)}
+.toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-140%);z-index:20;max-width:92vw;padding:12px 18px;border-radius:99px;background:var(--ink);color:var(--bg);font:600 15px var(--ui);box-shadow:0 8px 30px rgba(0,0,0,.3);transition:transform .45s cubic-bezier(.32,.72,0,1)}
+.toast.in{transform:translate(-50%,0)}
 </style>
 </head>
 <body>
