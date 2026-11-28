@@ -538,7 +538,7 @@ function boardTab() {
   <p class="note" id="sub"></p><ul class="list" id="lb"></ul><div id="extra"></div>`;
   mountGlobe($("#gl"));
   app.querySelectorAll(".seg-b").forEach(b => b.onclick = () => {
-    S.board = b.dataset.m;
+    S.board = b.dataset.m; if (S.board === "unis") S.uniMode = "mine";
     app.querySelectorAll(".seg-b").forEach(x => x.classList.toggle("on", x === b));
     loadBoard();
   });
@@ -571,12 +571,30 @@ async function loadBoard() {
       rows = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.points || 0) - (a.points || 0));
       sub = "";
     } else if (mode === "unis") {
+      const mineMode = me.uni && S.uniMode !== "all";
+      $("#sub").hidden = false;
+      $("#sub").innerHTML = me.uni ? `<span class="subseg"><button data-u="mine" class="${mineMode ? "on" : ""}">${esc(shortUni(me.uniName))}</button><button data-u="all" class="${mineMode ? "" : "on"}">All universities</button></span>` : "";
+      $("#sub").querySelectorAll("[data-u]").forEach(b => b.onclick = () => { S.uniMode = b.dataset.u; loadBoard(); });
+      if (mineMode) {
+        globe?.focusCountry(atlasName(me.uniCountry));
+        const snap = await getDocs(query(collection(db, "users"), where("uni", "==", me.uni), limit(500)));
+        if (S.tab !== "board" || S.board !== mode || !$("#lb")) return;
+        const rows = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.points || 0) - (a.points || 0));
+        rows.forEach(p => { if (!S.people[p.uid]) S.people[p.uid] = p; });
+        const myIdx = rows.findIndex(p => p.uid === S.uid);
+        $("#lb").innerHTML = `<li class="unihead"><div class="who"><b>${myIdx >= 0 ? `You’re #${myIdx + 1} of ${rows.length}` : `${rows.length} students`}</b><span>${esc(me.uniName)}</span></div></li>`
+          + rows.slice(0, 100).map((p, k) => personRow(p, k, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`).replace("<li ", `<li class="${p.uid === S.uid ? "me" : ""}" `)).join("")
+          + (myIdx >= 100 ? personRow(rows[myIdx], myIdx, `<div class="val">${(rows[myIdx].points || 0).toLocaleString("en")}<small>points</small></div>`).replace("<li ", '<li class="me" ') : "");
+        linkRows($("#lb"));
+        $("#extra").innerHTML = rows.length < 5 ? `<button class="btn line" id="invU">Invite classmates</button>` : "";
+        if ($("#invU")) $("#invU").onclick = invite;
+        return;
+      }
       const unis = await uniRanking();
       if (S.tab !== "board" || S.board !== mode || !$("#lb")) return;
-      globe?.showWorld([...new Set(unis.map(u => u.country).filter(Boolean))]);
-      $("#sub").hidden = true;
+      globe?.showWorld([...new Set(unis.map(u => atlasName(u.country)).filter(Boolean))]);
       const mine = me.uni;
-      $("#lb").innerHTML = unis.length ? unis.slice(0, 100).map((u, k) => `<li data-uni="${esc(u.id)}" class="${u.id === mine ? "me" : ""}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="rank">${k + 1}</span><span class="av sq">${esc(monogram(u.name))}</span><div class="who"><b>${esc(u.name)}</b><span>${esc(u.country)} · ${u.players} ${u.players === 1 ? "player" : "players"}</span></div><div class="val">${Math.round(u.score).toLocaleString("en")}<small>score</small></div></li>`).join("") : `<p class="sub">No universities yet</p>`;
+      $("#lb").innerHTML = unis.length ? unis.slice(0, 100).map((u, k) => `<li data-uni="${esc(u.id)}" class="${u.id === mine ? "me" : ""}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="rank">${k + 1}</span><span class="av sq">${esc(monogram(u.name))}</span><div class="who"><b>${esc(u.name)}</b><span>${esc(u.country)} \u00b7 ${u.players} ${u.players === 1 ? "player" : "players"}</span></div><div class="val">${Math.round(u.score).toLocaleString("en")}<small>score</small></div></li>`).join("") : `<p class="sub">No universities yet</p>`;
       $("#extra").innerHTML = mine ? "" : `<button class="btn primary" id="addUni">Add your university</button>`;
       if ($("#addUni")) $("#addUni").onclick = () => push({ pick: "uni" });
       $("#lb").querySelectorAll("li[data-uni]").forEach(li => { li.classList.add("tap"); li.onclick = () => push({ uni: li.dataset.uni }); });
@@ -731,6 +749,9 @@ const UNI_URL = "https://cdn.jsdelivr.net/gh/Hipo/university-domains-list@master
 let uniList = null;
 const fold = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const monogram = n => String(n || "?").replace(/\b(of|the|and|for|de|du|la|le|des|der|di)\b/gi, "").split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+const shortUni = n => { const w = String(n || "").split(/\s+/); return w.length <= 3 ? n : monogram(n).length > 1 ? String(n).replace(/\b(of|the|and|for|in|at|de|du|la|le|des|der|di)\b/gi, "").split(/\s+/).filter(Boolean).map(x => x[0]).join("").toUpperCase() : n; };
+const ATLAS = { "United States": "United States of America", "Russian Federation": "Russia", "Korea, Republic of": "South Korea", "Iran, Islamic Republic of": "Iran", "Viet Nam": "Vietnam", "Czech Republic": "Czechia", "Syrian Arab Republic": "Syria", "Turkiye": "Turkey", "T\u00fcrkiye": "Turkey", "Tanzania, United Republic of": "Tanzania", "Moldova, Republic of": "Moldova", "Bolivia, Plurinational State of": "Bolivia", "Venezuela, Bolivarian Republic of": "Venezuela", "Lao People's Democratic Republic": "Laos", "Taiwan, Province of China": "Taiwan", "Bosnia and Herzegovina": "Bosnia and Herz.", "Dominican Republic": "Dominican Rep.", "Macedonia": "North Macedonia" };
+const atlasName = c => ATLAS[c] || c || "";
 async function loadUnis() {
   if (uniList) return uniList;
   const raw = await fetch(UNI_URL).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -853,6 +874,10 @@ function profileTab() {
   ${t.next ? `<div class="meter"><span style="width:${Math.round(t.progress * 100)}%"></span></div><p>${(t.next.min - (me.points || 0)).toLocaleString("en")} to ${esc(t.next.name)}</p>` : `<p>Top tier</p>`}</section>
   <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}</div></li>`).join("")}</ul>`;
   $("#myFriends").onclick = () => openList(S.uid, "friends");
+  if (me.uni) getDocs(query(collection(db, "users"), where("uni", "==", me.uni), limit(500))).then(snap => {
+    const pts = me.points || 0, ahead = snap.docs.filter(d => d.id !== S.uid && (d.data().points || 0) > pts).length;
+    const el = app.querySelector(".phead .edu"); if (el && S.tab === "profile" && !S.view.length) el.innerHTML = `${esc(me.uniName)} \u00b7 <b>#${ahead + 1}</b> of ${snap.docs.length}`;
+  }).catch(() => {});
   $("#gear").onclick = () => push({ settings: true });
 }
 function settingsPage() {
