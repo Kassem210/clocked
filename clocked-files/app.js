@@ -281,11 +281,29 @@ function animateTo(kind, dir, apply) {
   navStart(kind, dir, apply);
   requestAnimationFrame(() => requestAnimationFrame(() => navFinish(true)));
 }
-function goTab(tab, dir) {
+/* Tabs fade through: the old page fades out, the new one fades in and settles, its parts appearing one after another. */
+let fadeT = 0;
+function fadeTo(apply) {
+  if (nav) navDone(nav, true);
+  if (reduced()) { apply(); window.scrollTo(0, 0); return; }
+  const id = ++fadeT;
+  app.style.transition = "opacity 110ms ease-out, transform 110ms ease-out";
+  app.style.opacity = "0"; app.style.transform = "scale(.985)";
+  setTimeout(() => {
+    if (id !== fadeT) return;
+    app.style.transition = "none";
+    app.dataset.dir = "fade";
+    apply(); window.scrollTo(0, 0);
+    app.style.opacity = "1"; app.style.transform = "";
+    setTimeout(() => { if (id === fadeT) app.dataset.dir = "none"; }, 700);
+  }, 120);
+}
+function goTab(tab) {
   if (S.busy || !TABS.includes(tab)) return;
   if (tab === S.tab && !S.view.length) return window.scrollTo({ top: 0, behavior: "smooth" });
-  const d = dir || Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab)) || 1;
-  animateTo("tab", d, () => { S.tab = tab; S.view = []; render(); });
+  S.tab = tab;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === tab));
+  fadeTo(() => { S.view = []; render(); });
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => goTab(t.dataset.tab));
 
@@ -307,18 +325,16 @@ document.addEventListener("touchmove", e => {
     drag.lock = true;
     const dir = dx < 0 ? 1 : -1;
     if (drag.globe && S.tab === "board" && !S.view.length) { drag.seg = dir; return; }
+    if (!S.view.length) { drag.flick = dir; return; }
     if (S.view.length) {
       if (dir > 0) { drag = null; return; }
       drag.dir = -1;
       navStart("pop", -1, () => { S.view.pop(); render(); });
     } else {
-      const next = TABS[TABS.indexOf(S.tab) + dir];
-      if (!next) { drag.edge = true; return; }
-      drag.dir = dir;
-      navStart("tab", dir, () => { S.tab = next; S.view = []; render(); });
+      drag.flick = dir; return;
     }
   }
-  if (drag.seg) return;
+  if (drag.seg || drag.flick) return;
   e.preventDefault();
   if (drag.edge) { app.style.transform = `translate3d(${dx / 4}px,0,0)`; return; }
   navSet(-dx * drag.dir / nav.w);
@@ -326,6 +342,11 @@ document.addEventListener("touchmove", e => {
 const endDrag = () => {
   const d = drag; drag = null;
   if (!d || !d.lock) return;
+  if (d.flick) {
+    const [a, b] = [d.hist[0], d.hist[d.hist.length - 1]], dx = b[0] - d.x;
+    if (Math.abs(dx) > 50) { const next = TABS[TABS.indexOf(S.tab) + d.flick]; if (next) goTab(next); }
+    return;
+  }
   if (d.seg) {
     const modes = ["friends", "country", "world"], next = modes[modes.indexOf(S.board) + d.seg];
     if (next) app.querySelector(`.seg-b[data-m="${next}"]`)?.click();
@@ -343,6 +364,7 @@ addEventListener("hashchange", () => render());
 
 function render() {
   clearInterval(ticker);
+  if (S.uid && !S.busy) $("#tabs").classList.remove("hidden");
   if (S.tab !== "board" || S.view.length) mountGlobe(null);
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === S.tab));
   const D = dayInfo();
@@ -389,6 +411,9 @@ async function todayTab() {
 
 function play(qs, D) {
   clearInterval(ticker); S.busy = true;
+  $("#tabs").classList.add("hidden"); window.scrollTo(0, 0);
+  app.dataset.dir = "none"; app.classList.remove("sheet-in"); void app.offsetWidth; app.classList.add("sheet-in");
+  setTimeout(() => app.classList.remove("sheet-in"), 700);
   const startedAt = Date.now(), answers = Array(NQ).fill(null);
   let i = 0, lock = false, over = false;
   app.innerHTML = `<div class="qhead"><span id="qn"></span><span id="tl"></span></div><div class="bar"><span id="tb"></span></div><div class="q" id="qt"></div><div class="opts" id="op"></div>`;
