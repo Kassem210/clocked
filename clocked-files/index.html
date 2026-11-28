@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 <title>Clocked</title>
+<meta name="description" content="One quiz a day. 20 questions in 60 seconds, at a random time. Beat your friends, your country and the world.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clocked">
+<meta property="og:title" content="Clocked. One quiz a day.">
+<meta property="og:description" content="20 questions. 60 seconds. It opens at a random time every day. Beat your friends, your country and the world.">
+<meta property="og:url" content="https://kassem210.github.io/clocked/">
+<meta property="og:image" content="https://kassem210.github.io/clocked/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Clocked: one quiz a day, same moment for everyone">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://kassem210.github.io/clocked/og.jpg">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -229,6 +241,17 @@ h2 .cnt,h1 .cnt{color:var(--mute);font-weight:600}
 @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 .ogmeter{height:8px;border-radius:8px;background:var(--field);overflow:hidden;margin:20px 0 0}
 .ogmeter span{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#e2b04a,#fbe3a1);transition:width 1s cubic-bezier(.2,.8,.2,1) .2s}
+.sh-t{margin:6px 0 2px;font-size:22px}
+.share-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 6px;margin:20px 0 16px}
+.share-t{all:unset;display:grid;justify-items:center;gap:7px;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink);-webkit-tap-highlight-color:transparent}
+.share-t:active .ic{transform:scale(.9)}.share-t:focus-visible .ic{outline:3px solid #7aa7ff;outline-offset:2px}
+.ic{width:56px;height:56px;border-radius:17px;display:grid;place-items:center;color:#fff;transition:transform .15s}
+.ic svg{width:28px;height:28px}
+.ic-wa{background:#25d366}.ic-ig{background:linear-gradient(45deg,#f9a825,#e1306c 50%,#833ab4)}.ic-sms{background:#34c759}.ic-tg{background:#2aabee}
+.ic-sc{background:#fffc00;color:#111}.ic-x{background:#111;border:1px solid #333}.ic-mail{background:#0a84ff}.ic-more{background:var(--field);color:var(--ink)}
+.linkbox{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--field);text-align:left}
+.linkbox span{flex:1;font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.linkbox .btn{display:inline-flex;align-items:center;gap:6px;min-height:38px}.linkbox svg{width:17px;height:17px}
 </style>
 </head>
 <body>
