@@ -2,8 +2,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, writeBatch, updateDoc, increment, serverTimestamp, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
-import { firebaseConfig, vapidKey, GAME } from "./config.js";
-import { dayInfo, clock, fmt, questionsFor, practiceSet, pointsFor, tierFor, TIERS } from "./game.js";
+import { firebaseConfig, vapidKey, GAME, API } from "./config.js";
+import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS } from "./game.js";
 import { createGlobe, countryNames } from "./globe.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -470,16 +470,33 @@ async function todayTab() {
     ? `<section class="card status"><span class="pill muted">Opened at ${clock(D.drop)}</span><h1>Play late</h1></section>`
     : `<section class="card status live"><span class="pill">Open now</span><div class="count" id="cd">${fmt(D.close - now)}</div></section>`)
     + `<button class="btn primary" id="go">Start</button><p class="note center-t">${NQ} questions · ${GAME.seconds}s</p>`;
-  $("#go").onclick = () => play(questionsFor(D.num), D);
+  $("#go").onclick = () => startDaily(D);
   if (!late) ticker = setInterval(() => { const l = D.close - Date.now(); if (l <= 0) return render(); const c = $("#cd"); if (c) c.textContent = fmt(l); }, 500);
 }
 
-function play(qs, D) {
+/* The daily quiz comes from the Worker: it sends the questions without answers, keeps the clock and grades the result. */
+async function api(path, body) {
+  const tok = await auth.currentUser.getIdToken();
+  const res = await fetch(API + path, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || "http " + res.status); e.code = data.error; throw e; }
+  return data;
+}
+async function startDaily(D) {
+  const b = $("#go"); if (b) { b.disabled = true; b.textContent = "Loading\u2026"; }
+  try { const srv = await api("/start"); play(srv.qs, D, srv); }
+  catch (e) {
+    if (e.code === "played" || e.code === "closed") return render();
+    if (b) { b.disabled = false; b.textContent = "Start"; }
+    toast("Couldn\u2019t load the quiz. Check your connection.");
+  }
+}
+function play(qs, D, srv) {
   clearInterval(ticker); S.busy = true;
   $("#tabs").classList.add("hidden"); window.scrollTo(0, 0);
   app.dataset.dir = "none"; app.classList.remove("sheet-in"); void app.offsetWidth; app.classList.add("sheet-in");
   setTimeout(() => app.classList.remove("sheet-in"), 700);
-  const startedAt = Date.now(), answers = Array(NQ).fill(null);
+  const startedAt = Date.now() - (srv ? Math.max(0, srv.now - srv.startedAt) : 0), answers = Array(NQ).fill(null);
   let i = 0, lock = false, over = false;
   app.innerHTML = `<div class="qhead"><span id="qn"></span><span id="tl"></span></div><div class="bar"><span id="tb"></span></div><div class="q" id="qt"></div><div class="opts" id="op"></div>`;
   const show = () => {
@@ -488,6 +505,7 @@ function play(qs, D) {
   };
   $("#op").onclick = e => {
     const b = e.target.closest(".opt"); if (!b || lock || over) return; lock = true;
+    if (D) { answers[i] = +b.dataset.k; b.classList.add("picked"); setTimeout(() => { if (over) return; i++; i < NQ ? show() : finish(); }, 200); return; }
     const q = qs[i], ok = q.opts[+b.dataset.k] === q.a; answers[i] = ok;
     b.classList.add(ok ? "right" : "wrong");
     if (!ok) $("#op").children[q.opts.indexOf(q.a)].classList.add("right");
@@ -496,17 +514,22 @@ function play(qs, D) {
   const tick = () => { const left = GAME.seconds - (Date.now() - startedAt) / 1000; $("#tb").style.width = Math.max(0, left / GAME.seconds * 100) + "%"; $("#tl").textContent = Math.max(0, Math.ceil(left)) + "s"; if (left <= 0) finish(); };
   const finish = async () => {
     if (over) return; over = true; clearInterval(ticker);
-    const score = answers.filter(Boolean).length;
-    const r = { score, secs: +Math.min(GAME.seconds, (Date.now() - startedAt) / 1000).toFixed(1), grid: answers.map(a => a === null ? 0 : a ? 1 : 2) };
-    if (!D) { r.practice = true; return selfie(r, null); }
-    r.late = startedAt > D.close; r.lateMin = Math.max(0, Math.round((startedAt - D.close) / 60000));
-    r.points = pointsFor(score, r.late);
-    app.innerHTML = `<div class="center">Saving your result…</div>`;
-    const b = writeBatch(db);
-    b.set(doc(db, "days", D.key, "plays", S.uid), { ...r, selfie: null, at: serverTimestamp() });
-    b.update(doc(db, "users", S.uid), { points: increment(r.points), played: increment(1) });
-    try { await b.commit(); selfie(r, D); }
-    catch (err) { S.busy = false; app.innerHTML = `<h1>Your result wasn’t saved</h1><p class="lead">Check your connection and try again. Each day’s quiz can only be saved once.</p><button class="btn primary" id="bk">Back</button>`; $("#bk").onclick = render; }
+    if (!D) {
+      const score = answers.filter(Boolean).length;
+      return selfie({ score, practice: true, secs: +Math.min(GAME.seconds, (Date.now() - startedAt) / 1000).toFixed(1), grid: answers.map(a => a === null ? 0 : a ? 1 : 2) }, null);
+    }
+    app.innerHTML = `<div class="center">Checking your answers\u2026</div>`;
+    const send = async () => {
+      try {
+        const r = await api("/submit", { day: srv.day, answers });
+        if (r.already) { S.busy = false; return render(); }
+        selfie(r, D);
+      } catch (err) {
+        app.innerHTML = `<h1>Couldn\u2019t send your answers</h1><p class="lead">Check your connection and try again right away.</p><button class="btn primary" id="retry">Try again</button>`;
+        $("#retry").onclick = () => { app.innerHTML = `<div class="center">Checking your answers\u2026</div>`; send(); };
+      }
+    };
+    send();
   };
   show(); tick(); ticker = setInterval(tick, 200);
 }
