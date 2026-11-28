@@ -617,7 +617,7 @@ function showCard(r, shot, D) {
 
 /* ---------- Leaderboard ---------- */
 function personRow(p, k, right) {
-  return `<li data-u="${esc(p.uid)}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="rank">${k + 1}</span>${avatar(p)}<div class="who"><b>${esc(p.name)}${p.uid === S.uid ? " (you)" : ""}${og(p)}</b><span>${esc(tierFor(p.points).name)}${p.country ? " · " + esc(p.country) : ""}</span></div>${right}</li>`;
+  return `<li data-u="${esc(p.uid)}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="rank">${k + 1}</span>${avatar(p)}<div class="who"><b>${esc(p.name)}${p.uid === S.uid ? " (you)" : ""}${og(p)}</b><span>${tierBadge(tierFor(p.points).index, 15)}${esc(tierFor(p.points).name)}${p.country ? " · " + esc(p.country) : ""}</span></div>${right}</li>`;
 }
 function boardTab() {
   const me = S.me || {};
@@ -882,7 +882,7 @@ async function userPage(v) {
     $("#up").innerHTML = `${profileHead(p, theirs.length, false)}
     ${!me && mutual.length ? `<button class="mutline" id="mut"><span class="avs">${mutual.slice(0, 3).map(u => avatar(S.people[u])).join("")}</span><span>Friends with ${mutual.slice(0, 2).map(u => `<b>${esc(S.people[u]?.name || "")}</b>`).join(mutual.length === 2 ? " and " : ", ")}${mutual.length > 2 ? ` and ${mutual.length - 2} more` : ""}</span></button>` : ""}
     ${me ? "" : isFriend ? `<button class="btn line" disabled>Friends</button>` : incoming ? `<button class="btn primary" id="acc">Accept request</button>` : pending ? `<button class="btn line" disabled>Requested</button>` : `<button class="btn primary" id="addu">Add friend</button>`}<p class="err" id="e"></p>
-    <section class="card tiercard"><span class="pill">${esc(t.name)}</span><p>${(p.points || 0).toLocaleString("en")} points</p></section>`;
+    <section class="card tiercard"><div class="tierhead">${tierBadge(t.index, 56)}<b>${esc(t.name)}</b></div><p>${(p.points || 0).toLocaleString("en")} points</p></section>`;
     $("#fr").onclick = () => openList(uid, "friends");
     if ($("#mut")) $("#mut").onclick = () => openList(uid, "mutual");
     if ($("#acc")) $("#acc").onclick = async () => { await accept(uid); render(); };
@@ -1057,6 +1057,41 @@ async function adminPage(v) {
   });
 }
 
+/* ---------- Tier badges ---------- */
+const TIER_LOOK = [
+  ["#9aa6b8", "#5d6a80", "#ffffff"],
+  ["#7cc4ff", "#2f7fe6", "#ffffff"],
+  ["#5b93ff", "#1d4ed8", "#ffffff"],
+  ["#3f6ff0", "#1e3a8a", "#ffffff"],
+  ["#2f56d6", "#152b70", "#ffffff"],
+  ["#6366f1", "#2e2a91", "#ffffff"],
+  ["#26355f", "#0b1633", "#dfe7f5"],
+  ["#14284f", "#050d22", "#f3c76a"]
+];
+const leaf = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="2.6" ry="4.6" transform="rotate(${r} ${x} ${y})" fill="currentColor" stroke="none"/>`;
+const TIER_MARK = [
+  // Second: a stopwatch
+  `<circle cx="32" cy="35" r="13"/><line x1="29" y1="17" x2="35" y2="17"/><line x1="32" y1="17" x2="32" y2="22"/><line x1="42" y1="23.5" x2="44.5" y2="21"/><line x1="32" y1="35" x2="32" y2="28"/>`,
+  // Minute: a clock face
+  `<circle cx="32" cy="32" r="14"/><line x1="32" y1="32" x2="32" y2="23"/><line x1="32" y1="32" x2="38" y2="35"/>`,
+  // Hour: an hourglass
+  `<line x1="22" y1="17" x2="42" y2="17"/><line x1="22" y1="47" x2="42" y2="47"/><path d="M25 17c0 8 7 10 7 15s-7 7-7 15M39 17c0 8-7 10-7 15s7 7 7 15"/><path d="M27.5 45c1-3.5 3-5 4.5-5s3.5 1.5 4.5 5z" fill="currentColor" stroke-width="1.5"/>`,
+  // Day: the sun
+  `<circle cx="32" cy="32" r="6.5"/>` + [0, 45, 90, 135, 180, 225, 270, 315].map(a => { const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return `<line x1="${(32 + c * 11).toFixed(1)}" y1="${(32 + s * 11).toFixed(1)}" x2="${(32 + c * 15.5).toFixed(1)}" y2="${(32 + s * 15.5).toFixed(1)}"/>`; }).join(""),
+  // Week: seven days in a ring
+  Array.from({ length: 7 }, (_, k) => { const r = (k / 7) * 2 * Math.PI - Math.PI / 2; return `<circle cx="${(32 + Math.cos(r) * 13).toFixed(1)}" cy="${(32 + Math.sin(r) * 13).toFixed(1)}" r="${k ? 2.2 : 3.4}" fill="currentColor" stroke="none"/>`; }).join(""),
+  // Month: the moon
+  `<path d="M37.5 18.5a14 14 0 1 0 8 23.5a11 11 0 1 1-8-23.5z" fill="currentColor" stroke="none"/>`,
+  // Year: Earth around the Sun
+  `<ellipse cx="32" cy="32" rx="16" ry="8.5" transform="rotate(-24 32 32)"/><circle cx="32" cy="32" r="4.2" fill="currentColor" stroke="none"/><circle cx="45.6" cy="25.2" r="2.6" fill="currentColor" stroke="none"/>`,
+  // Century: a laurel wreath around a star
+  `<path d="M29 48c-9-2-14-10-12-21M35 48c9-2 14-10 12-21"/>` + [[22, 45.5, -62], [18.2, 39.5, -35], [16.6, 32.5, -12], [17.6, 25.5, 10]].map(([x, y, r]) => leaf(x, y, r) + leaf(64 - x, y, -r)).join("") + `<path d="M32 22.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="currentColor" stroke="none"/>`
+];
+function tierBadge(k, size = 28) {
+  const [a, b, ink] = TIER_LOOK[k] || TIER_LOOK[0], id = "tg" + k;
+  return `<svg class="tierbadge" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><circle cx="32" cy="32" r="31" fill="url(#${id})"/><circle cx="32" cy="32" r="28.5" fill="none" stroke="${ink}" stroke-opacity=".28" stroke-width="1.2"/><g fill="none" stroke="${ink}" color="${ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${TIER_MARK[k] || ""}</g></svg>`;
+}
+
 /* ---------- Profile ---------- */
 function profileHead(p, friendsN, mineSelf) {
   return `<section class="phead">${avatar(p, true)}<h1>${esc(p.name)}</h1><p class="handle">@${esc(p.username)}${p.country ? " · " + esc(p.country) : ""}</p>${p.uniName ? `<p class="edu">${esc(p.uniName)}</p>` : ""}${mineSelf && p.schoolName ? `<p class="edu">${esc(p.schoolName)}</p>` : ""}${isOG(p) ? `<span class="ogchip">${og(p)}Player #${p.num}</span>` : ""}
@@ -1067,9 +1102,9 @@ function profileTab() {
   const t = tierFor(me.points || 0);
   app.innerHTML = `<div class="bar-r"><button class="iconbtn" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   ${profileHead(me, S.friends.length, true)}
-  <section class="card tiercard"><span class="pill">${esc(t.name)}</span>
+  <section class="card tiercard"><div class="tierhead">${tierBadge(t.index, 56)}<b>${esc(t.name)}</b></div>
   ${t.next ? `<div class="meter"><span style="width:${Math.round(t.progress * 100)}%"></span></div><p>${(t.next.min - (me.points || 0)).toLocaleString("en")} to ${esc(t.next.name)}</p>` : `<p>Top tier</p>`}</section>
-  <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}"><div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}</div></li>`).join("")}</ul>`;
+  <h2>Tiers</h2><ul class="list ladder">${TIERS.map((x, k) => `<li class="${k === t.index ? "on" : ""}">${tierBadge(k, 36)}<div class="who"><b>${esc(x.name)}</b></div><div class="val">${x.min.toLocaleString("en")}</div></li>`).join("")}</ul>`;
   $("#myFriends").onclick = () => openList(S.uid, "friends");
   if (me.uni) getDocs(query(collection(db, "users"), where("uni", "==", me.uni), limit(500))).then(snap => {
     const pts = me.points || 0, ahead = snap.docs.filter(d => d.id !== S.uid && (d.data().points || 0) > pts).length;
