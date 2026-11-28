@@ -21,3 +21,6 @@ export const GAME = {
   earliest: 15 * 60,        // earliest drop, minutes after midnight (15:00)
   latest: 21 * 60 + 45      // latest drop (21:45)
 };
+
+// The Cloudflare Worker that hands out the daily questions and grades the answers.
+export const API = "https://clocked.aly-kassem210.workers.dev";
