@@ -120,6 +120,7 @@ async function pushBlock(el) {
 
 /* ---------- auth and boot ---------- */
 getRedirectResult(auth).catch(() => {});
+{ const ref = new URLSearchParams(location.search).get("ref"); if (ref && /^[a-z0-9_]{3,20}$/i.test(ref)) { local.set("clocked-ref", ref.toLowerCase()); history.replaceState(null, "", location.pathname); } }
 onAuthStateChanged(auth, async user => {
   S.unsub.forEach(f => f()); S.unsub = [];
   if (!user) { S.uid = null; S.me = null; $("#tabs").classList.add("hidden"); return signIn(); }
@@ -170,7 +171,7 @@ function setup(user) {
   <label for="nm">Name</label><input type="text" id="nm" maxlength="30" value="${esc(user.displayName || "")}">
   <label for="un">Username</label><input type="text" id="un" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="username">
   <label for="ct">Country</label><div id="ctSlot"></div>
-  <p class="err" id="e"></p><button class="btn primary" id="go">Create profile</button>`;
+  <p class="err" id="e"></p><button class="btn primary" id="go">Create profile</button>${local.get("clocked-ref") ? `<p class="sub center-t">Invited by @${esc(local.get("clocked-ref"))}</p>` : ""}`;
   countryPicker($("#ctSlot"), "");
   $("#ph").onclick = async () => { const f = await pickFile($("#pic")); if (!f) return; photo = await shrink(f, 256, true); $("#pv").innerHTML = avatar({ name: $("#nm").value, avatar: photo }, true); };
   $("#go").onclick = async () => {
@@ -180,16 +181,48 @@ function setup(user) {
     if (!country || country.startsWith("Loading")) return $("#e").textContent = "Please choose your country.";
     $("#go").disabled = true;
     if ((await getDoc(doc(db, "usernames", un))).exists()) { $("#go").disabled = false; return $("#e").textContent = "That username is taken."; }
+    let refUid = null;
+    const refName = local.get("clocked-ref");
+    if (refName) { try { const r = await getDoc(doc(db, "usernames", refName)); if (r.exists() && r.data().uid !== user.uid) refUid = r.data().uid; } catch (e) {} }
     const b = writeBatch(db);
     b.set(doc(db, "usernames", un), { uid: user.uid });
     b.set(doc(db, "users", user.uid), { name, username: un, avatar: photo, country, points: 0, played: 0, createdAt: serverTimestamp() });
-    try { await b.commit(); start(); }
+    if (refUid) b.set(doc(db, "referrals", user.uid), { by: refUid, claimed: false, at: serverTimestamp() });
+    try {
+      await b.commit(); local.set("clocked-ref", null);
+      if (refUid) setDoc(doc(db, "requests", `${user.uid}_${refUid}`), { from: user.uid, to: refUid, at: serverTimestamp() }).catch(() => {});
+      start();
+    }
     catch (err) { $("#go").disabled = false; $("#e").textContent = "Couldn’t save. That username may have just been taken."; }
   };
 }
 
+/* Invite rewards: +10 points for each friend who created an account with your link. Claimed one at a time. */
+let claimingRefs = false;
+async function claimRefs(pending) {
+  if (claimingRefs || !pending.length) return; claimingRefs = true;
+  for (const r of pending) {
+    if ((S.me?.refs || 0) >= 50) break;
+    const b = writeBatch(db);
+    b.update(doc(db, "users", S.uid), { points: increment(10), refs: increment(1), lastRef: r.id });
+    b.update(doc(db, "referrals", r.id), { claimed: true });
+    try {
+      await b.commit();
+      S.me = { ...S.me, refs: (S.me?.refs || 0) + 1 };
+      const who = (await getDoc(doc(db, "users", r.id)).catch(() => null))?.data();
+      toast(`+10 points \u00b7 ${who?.name ? esc(who.name) + " joined with your invite" : "a friend joined with your invite"}`);
+    } catch (e) { break; }
+  }
+  claimingRefs = false;
+}
+function toast(html) {
+  const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html;
+  document.body.appendChild(t); requestAnimationFrame(() => t.classList.add("in"));
+  setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 400); }, 3200);
+}
 function start() {
   $("#tabs").classList.remove("hidden");
+  S.unsub.push(onSnapshot(query(collection(db, "referrals"), where("by", "==", S.uid), where("claimed", "==", false)), s => claimRefs(s.docs.map(d => ({ id: d.id })))));
   refreshPush();
   S.unsub.push(onSnapshot(doc(db, "users", S.uid), s => { S.me = { uid: S.uid, ...s.data() }; if (s.exists() && s.data().num == null) claimNumber(); S.people[S.uid] = S.me; if (S.tab === "profile" && !S.busy) render(); }));
   S.unsub.push(onSnapshot(query(collection(db, "friendships"), where("members", "array-contains", S.uid)), async s => {
@@ -623,11 +656,13 @@ function friendsTab() {
   app.innerHTML = `<h1>Friends</h1>
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="text" id="find" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="Add a username" aria-label="Add a friend by username"><button id="add" class="addbtn" aria-label="Send request">Add</button></div><p class="err" id="e"></p>
   ${S.requestsIn.length ? `<h2>Requests</h2><ul class="list">${S.requestsIn.filter(u => S.people[u]).map(u => person(S.people[u], `<div class="row reqbtns"><button class="btn primary small" data-acc="${esc(u)}">Accept</button><button class="btn line small" data-dec="${esc(u)}">Decline</button></div>`, true)).join("")}</ul>` : ""}
+  <button class="invite-row" id="inviteTop"><span><b>Invite friends</b><small>+10 points for each friend who joins</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 14v5h14v-5"/></svg></button>
   <h2>Friends${list.length ? ` <span class="cnt">${list.length}</span>` : ""}</h2>
-  ${list.length ? `<ul class="list">${list.map(p => person(p, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`)).join("")}</ul>` : `<div class="empty"><p>No friends yet</p><button class="btn primary" id="invite">Invite friends</button></div>`}
+  ${list.length ? `<ul class="list">${list.map(p => person(p, `<div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div>`)).join("")}</ul>` : `<div class="empty"><p>No friends yet</p></div>`}
   ${S.requestsOut.length ? `<h2>Sent</h2><ul class="list">${S.requestsOut.filter(u => S.people[u]).map(u => person(S.people[u], `<button class="btn line small" data-can="${esc(u)}">Cancel</button>`)).join("")}</ul>` : ""}`;
   $("#add").onclick = addFriend;
   if ($("#invite")) $("#invite").onclick = invite;
+  $("#inviteTop").onclick = invite;
   $("#find").onkeydown = e => { if (e.key === "Enter") addFriend(); };
   linkRows(app);
   app.querySelectorAll("[data-acc]").forEach(b => b.onclick = e => { e.stopPropagation(); accept(b.dataset.acc); });
@@ -637,9 +672,9 @@ function friendsTab() {
 }
 
 function invite() {
-  const url = location.origin + location.pathname, text = `Add me on Clocked: @${S.me?.username || ""}`;
+  const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : ""), text = `Add me on Clocked: @${S.me?.username || ""}`;
   if (navigator.share) navigator.share({ title: "Clocked", text, url }).catch(() => {});
-  else navigator.clipboard?.writeText(`${text} ${url}`).then(() => { const e = $("#e"); if (e) e.textContent = "Link copied"; });
+  else navigator.clipboard?.writeText(`${text} ${url}`).then(() => toast("Invite link copied"));
 }
 async function addFriend() {
   const e = $("#e"), un = $("#find").value.trim().toLowerCase().replace(/^@/, "");
