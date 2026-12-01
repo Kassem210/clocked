@@ -5,7 +5,7 @@ import { getMessaging, getToken, onMessage, isSupported } from "https://www.gsta
 import { firebaseConfig, vapidKey, GAME, API } from "./config.js";
 import * as CONFIG from "./config.js";
 const ADMINS = CONFIG.ADMINS || [CONFIG.ADMIN];
-import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS, setOverrides } from "./game.js";
+import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS, setOverrides, setLaunch, launched } from "./game.js";
 import { createGlobe, countryNames } from "./globe.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -133,10 +133,10 @@ async function refreshPush() {
     onMessage(messaging, () => { if (!S.busy && S.tab === "today") render(); });
   } catch (e) {}
 }
-async function pushBlock(el) {
+async function pushBlock(el, offText) {
   const st = await pushState();
   const text = {
-    off: "Get notified when it opens",
+    off: offText || "Get notified when it opens",
     on: "",
     blocked: "Notifications are off in your browser settings",
     "ios-install": "Add Clocked to your Home Screen to get notified",
@@ -147,7 +147,7 @@ async function pushBlock(el) {
   const b = el.querySelector("#pushOn");
   if (b) b.onclick = async () => {
     b.disabled = true;
-    try { if (await enablePush(false)) { el.innerHTML = ""; onMessage(messaging, () => { if (!S.busy && S.tab === "today") render(); }); } else { b.disabled = false; pushBlock(el); } }
+    try { if (await enablePush(false)) { el.innerHTML = ""; onMessage(messaging, () => { if (!S.busy && S.tab === "today") render(); }); } else { b.disabled = false; pushBlock(el, offText); } }
     catch (e) { b.disabled = false; el.querySelector("#pushErr").textContent = "Couldn’t turn on notifications. Try again."; }
   };
 }
@@ -155,10 +155,20 @@ async function pushBlock(el) {
 /* ---------- auth and boot ---------- */
 getRedirectResult(auth).catch(() => {});
 { const ref = new URLSearchParams(location.search).get("ref"); if (ref && /^[a-z0-9_]{3,20}$/i.test(ref)) { local.set("clocked-ref", ref.toLowerCase()); history.replaceState(null, "", location.pathname); } }
+/* Waitlist: until an admin launches Clocked, everyone except the admins sees the coming-soon page. */
+const gated = () => !launched() && !ADMINS.includes(S.uid);
+let launchKnown = false;
+onSnapshot(doc(db, "meta", "launch"), s => {
+  const was = launched();
+  setLaunch(s.exists() ? s.data().day1 : null); launchKnown = true;
+  if (was === launched()) return;
+  if (!S.uid) { if (S.screen === "signin") signIn(); }
+  else if (!S.busy && S.me) render();
+}, () => { launchKnown = true; });
 onAuthStateChanged(auth, async user => {
   S.unsub.forEach(f => f()); S.unsub = [];
   if (!user) { S.uid = null; S.me = null; $("#tabs").classList.add("hidden"); return signIn(); }
-  S.uid = user.uid;
+  S.uid = user.uid; S.screen = null;
   const snap = await getDoc(doc(db, "users", user.uid));
   if (!snap.exists()) return setup(user);
   start();
@@ -184,12 +194,30 @@ async function countryPicker(el, current) {
   }
 }
 
+const HOW = `<ul class="how">
+    <li><b>Once a day</b><span>The quiz drops at a random time between 15:00 and 22:00. Everyone gets it at the same moment.</span></li>
+    <li><b>20 questions, 60 seconds</b><span>Answer fast, then take a selfie with your score.</span></li>
+    <li><b>Climb the rankings</b><span>Against your friends, your country, the world and your university.</span></li></ul>`;
+const ogRow = `<div class="ogrow"><span class="ogbig small"><span>OG</span></span><div><b>The first 100 are OG</b><span>A gold badge on your profile with your player number, #1 to #100. It’s yours for good.</span></div></div>`;
+function fillCount(root) {
+  getDoc(doc(db, "meta", "stats")).then(st => {
+    const n = st.exists() ? st.data().users || 0 : 0, el = root.querySelector("#wlN"); if (!el) return;
+    el.textContent = Math.min(n, 999);
+    root.querySelector("#wlBar").style.width = Math.min(100, n) + "%";
+    root.querySelector("#wlLeft").textContent = n >= 100 ? "The waitlist is full. Launch is coming." : `${100 - n} more to go. Clocked opens when 100 people have joined.`;
+  }).catch(() => {});
+}
 function signIn() {
-  $("#dayTag").textContent = "";
+  S.screen = "signin";
+  $("#dayTag").textContent = launched() ? "" : "Coming soon";
+  const soon = !launched();
   app.innerHTML = `<section class="hero space"><canvas class="globe" id="gl" aria-label="A rotating globe"></canvas></section>
   <div class="intro"><div class="wordmark">Clocked.</div><p>One quiz a day. Same moment for everyone.</p></div>
-  <button class="btn primary" id="g">Continue with Google</button><p class="err" id="e"></p>`;
+  ${soon ? `<section class="wl"><span class="pill">Coming soon</span><div class="wlnum"><b id="wlN">&nbsp;</b><span>of 100 joined</span></div><div class="ogmeter"><span id="wlBar" style="width:0%"></span></div><p class="sub" id="wlLeft">Clocked opens when 100 people have joined.</p></section>
+  ${ogRow}${HOW}` : ""}
+  <button class="btn primary" id="g">${soon ? "Join the waitlist" : "Continue with Google"}</button><p class="err" id="e"></p>`;
   mountGlobe($("#gl"), g => g.showWorld());
+  if (soon) fillCount(app);
   $("#g").onclick = async () => {
     const p = new GoogleAuthProvider();
     try { await signInWithPopup(auth, p); }
@@ -205,7 +233,7 @@ function setup(user) {
   <label for="nm">Name</label><input type="text" id="nm" maxlength="30" value="${esc(user.displayName || "")}">
   <label for="un">Username</label><input type="text" id="un" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="username">
   <label for="ct">Country</label><div id="ctSlot"></div>
-  <p class="err" id="e"></p><button class="btn primary" id="go">Create profile</button>${local.get("clocked-ref") ? `<p class="sub center-t">Invited by @${esc(local.get("clocked-ref"))}</p>` : ""}`;
+  <p class="err" id="e"></p><button class="btn primary" id="go">${launched() ? "Create profile" : "Join the waitlist"}</button>${local.get("clocked-ref") ? `<p class="sub center-t">Invited by @${esc(local.get("clocked-ref"))}</p>` : ""}`;
   countryPicker($("#ctSlot"), "");
   $("#ph").onclick = async () => { const f = await pickFile($("#pic")); if (!f) return; photo = await shrink(f, 256, true); $("#pv").innerHTML = avatar({ name: $("#nm").value, avatar: photo }, true); };
   $("#go").onclick = async () => {
@@ -260,7 +288,7 @@ function start() {
   S.unsub.push(onSnapshot(doc(db, "meta", "schedule"), s => { setOverrides(s.exists() ? s.data() : {}); if (S.tab === "today" && !S.busy && !S.view.length) render(); }, () => {}));
   S.unsub.push(onSnapshot(query(collection(db, "referrals"), where("by", "==", S.uid), where("claimed", "==", false)), s => claimRefs(s.docs.map(d => ({ id: d.id })))));
   refreshPush();
-  S.unsub.push(onSnapshot(doc(db, "users", S.uid), s => { S.me = { uid: S.uid, ...s.data() }; if (s.exists() && s.data().num == null) claimNumber(); S.people[S.uid] = S.me; if (S.tab === "profile" && !S.busy) render(); }));
+  S.unsub.push(onSnapshot(doc(db, "users", S.uid), s => { S.me = { uid: S.uid, ...s.data() }; if (s.exists() && s.data().num == null) claimNumber(); S.people[S.uid] = S.me; if (!S.busy && (gated() || S.tab === "profile")) render(); }));
   S.unsub.push(onSnapshot(query(collection(db, "friendships"), where("members", "array-contains", S.uid)), async s => {
     S.friends = s.docs.map(d => d.data().members.find(m => m !== S.uid));
     await loadPeople(S.friends);
@@ -433,6 +461,7 @@ addEventListener("hashchange", () => render());
 
 function render() {
   clearInterval(ticker);
+  if (S.uid && gated()) { $("#tabs").classList.add("hidden"); return waitlistPage(); }
   if (S.uid && !S.busy) $("#tabs").classList.remove("hidden");
   if (S.tab !== "board" || S.view.length) mountGlobe(null);
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === S.tab));
@@ -444,6 +473,30 @@ function render() {
   if (S.tab === "friends") return friendsTab();
   if (S.tab === "profile") return profileTab();
   return todayTab();
+}
+
+/* ---------- Waitlist (before launch) ---------- */
+function waitlistPage() {
+  mountGlobe(null);
+  $("#dayTag").textContent = "Coming soon";
+  const me = S.me; if (!me) { app.innerHTML = `<div class="skeleton" style="height:240px;margin-top:24px"></div>`; return; }
+  const og = isOG(me);
+  app.innerHTML = `<section class="phead">${avatar(me, true)}<h1>You’re on the list</h1><p class="handle">@${esc(me.username)}</p></section>
+  <section class="card tiercard wlcard">${og ? `<span class="ogbig small"><span>OG</span></span><h2>Player #${me.num}</h2><p>You’re one of the first 100. Your OG badge is waiting on your profile, and it’s yours for good.</p>`
+    : me.num ? `<h2>Player #${me.num}</h2><p>You’re in. All 100 OG spots were taken before you joined.</p>` : `<h2>Saving your spot…</h2><p>&nbsp;</p>`}</section>
+  <section class="wl"><div class="wlnum"><b id="wlN">&nbsp;</b><span>of 100 joined</span></div><div class="ogmeter"><span id="wlBar" style="width:0%"></span></div><p class="sub" id="wlLeft">&nbsp;</p></section>
+  <button class="btn primary" id="inv">Invite friends</button><p class="sub center-t">Every friend who joins brings launch closer, and you get 10 points for each one.</p>
+  <div id="pushSlot"></div>
+  <h2>How it works</h2>${HOW}
+  <button class="btn line" id="out">Sign out</button>`;
+  fillCount(app);
+  $("#inv").onclick = invite;
+  pushState().then(st => { const el = $("#pushSlot"); if (el && st !== "on") pushBlock(el, "Get notified the moment Clocked opens"); });
+  $("#out").onclick = async () => {
+    const t = local.get("clocked-token");
+    if (t) { await deleteDoc(doc(db, "tokens", t)).catch(() => {}); local.set("clocked-token", null); }
+    S.view = []; signOut(auth);
+  };
 }
 
 /* ---------- Today ---------- */
@@ -764,7 +817,8 @@ async function copyText(t) {
 }
 function invite() {
   const url = location.origin + location.pathname + (S.me?.username ? `?ref=${encodeURIComponent(S.me.username)}` : "");
-  const msg = `Play Clocked with me: one quiz a day, 20 questions in 60 seconds, and it opens at a random time. Add me @${S.me?.username || ""}`;
+  const msg = launched() ? `Play Clocked with me: one quiz a day, 20 questions in 60 seconds, and it opens at a random time. Add me @${S.me?.username || ""}`
+    : `Join the Clocked waitlist with me: one quiz a day, 20 questions in 60 seconds. It opens when 100 people join, and the first 100 get the OG badge. Add me @${S.me?.username || ""}`;
   const full = `${msg} ${url}`, E = encodeURIComponent, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   // On phones, open the system share sheet (AirDrop, Messages, WhatsApp, Instagram...). The custom sheet below is for computers without one.
   if (navigator.share && (navigator.maxTouchPoints > 0 || ios)) { navigator.share({ title: "Clocked", text: msg, url }).catch(() => {}); return; }
@@ -1074,10 +1128,10 @@ const DAYNAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 async function adminPage(v) {
   app.innerHTML = `${backBtn()}<h1>Admin</h1><div id="adm"><div class="skeleton" style="height:120px;margin-top:16px"></div></div>`;
   $("#bk").onclick = back;
-  let stats = null, users = [], sched = {};
+  let stats = null, users = [], sched = {}, launch = null;
   try {
-    const [st, us, sc] = await Promise.all([getDoc(doc(db, "meta", "stats")), getDocs(query(collection(db, "users"), orderBy("createdAt", "desc"), limit(50))), getDoc(doc(db, "meta", "schedule"))]);
-    stats = st.exists() ? st.data() : null; users = us.docs.map(d => ({ uid: d.id, ...d.data() })); sched = sc.exists() ? sc.data() : {};
+    const [st, us, sc, la] = await Promise.all([getDoc(doc(db, "meta", "stats")), getDocs(query(collection(db, "users"), orderBy("createdAt", "desc"), limit(50))), getDoc(doc(db, "meta", "schedule")), getDoc(doc(db, "meta", "launch"))]);
+    stats = st.exists() ? st.data() : null; users = us.docs.map(d => ({ uid: d.id, ...d.data() })); sched = sc.exists() ? sc.data() : {}; launch = la.exists() ? la.data() : null;
   } catch (e) { if ($("#adm")) $("#adm").innerHTML = `<p class="sub">Couldn\u2019t load the dashboard.</p>`; return; }
   if (S.view[S.view.length - 1] !== v || !$("#adm")) return;
   users.forEach(p => { if (!S.people[p.uid]) S.people[p.uid] = p; });
@@ -1086,11 +1140,25 @@ async function adminPage(v) {
   const days = Array.from({ length: 7 }, (_, k) => dayInfo(Date.now() + k * 864e5));
   const dayName = (D, k) => k === 0 ? "Today" : k === 1 ? "Tomorrow" : DAYNAMES[new Date(D.drop).getUTCDay()] + " " + D.key.slice(8) + "/" + D.key.slice(5, 7);
   $("#adm").innerHTML = `<div class="nums"><div><b>${stats?.users ?? users.length}</b><span>Players</span></div><div><b>${today}</b><span>Last 24 h</span></div><div><b>${days[0].num >= 1 ? days[0].num : 0}</b><span>Day</span></div></div>
+    <h2>Launch</h2>${launch ? `<p class="sub">Launched. Day 1 is ${esc(launch.day1)}. Everyone can play.</p>` : `<p class="sub">Waitlist: ${Math.min(stats?.users ?? users.length, 9999)} of 100. Until you launch, only admins can play and everyone else sees the coming-soon page.</p><button class="btn primary" id="launchBtn">Launch Clocked</button>`}
     <h2>Quiz times</h2><p class="sub">Tap a day to set its time (Cairo, 15:00\u201321:55). Unset days are random.</p>
     <ul class="list" id="times">${days.map((D, k) => `<li class="tap" data-k="${k}"><div class="who"><b>${dayName(D, k)}</b><span>${sched[D.key] ? "Set by an admin" : "Random"}${k === 0 && Date.now() >= D.drop ? " \u00b7 already opened" : ""}</span></div><div class="val">${clock(D.drop)}</div></li>`).join("")}</ul>
     <h2>New players</h2>
     <ul class="list">${users.map(p => `<li data-u="${esc(p.uid)}">${avatar(p)}<div class="who"><b>${esc(p.name)}${og(p)}</b><span>@${esc(p.username)}${p.country ? " \u00b7 " + esc(p.country) : ""}${ms(p) ? " \u00b7 " + ago(ms(p)) : ""}</span></div><div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div></li>`).join("") || `<p class="sub">No players yet</p>`}</ul>`;
   linkRows($("#adm"));
+  if ($("#launchBtn")) $("#launchBtn").onclick = () => {
+    const t0 = dayInfo(), t1 = dayInfo(Date.now() + 864e5), todayOk = Date.now() < t0.drop - 10 * 60000;
+    const { w, close } = openSheet(`<h2 class="sh-t">Launch Clocked?</h2><p class="sub">Everyone on the waitlist gets the app and a notification that it’s live. This can’t be undone from the app.</p>
+      ${todayOk ? `<button class="btn primary" data-d="${t0.key}">Day 1 today (drop at ${clock(t0.drop)})</button>` : ""}
+      <button class="btn ${todayOk ? "line" : "primary"}" data-d="${t1.key}">Day 1 tomorrow</button>
+      <button class="btn line" id="lcCancel">Cancel</button><p class="err" id="lcErr"></p>`);
+    w.querySelector("#lcCancel").onclick = close;
+    w.querySelectorAll("[data-d]").forEach(b => b.onclick = async () => {
+      w.querySelectorAll("button").forEach(x => x.disabled = true);
+      try { await setDoc(doc(db, "meta", "launch"), { day1: b.dataset.d, by: S.uid, at: serverTimestamp() }); close(); toast("Clocked is launched"); adminPage(v); }
+      catch (e) { w.querySelectorAll("button").forEach(x => x.disabled = false); w.querySelector("#lcErr").textContent = "Couldn’t launch. Try again."; }
+    });
+  };
   $("#times").querySelectorAll("li[data-k]").forEach(li => li.onclick = e => {
     if (e.target.closest(".timeedit")) return;
     const k = +li.dataset.k, D = days[k];
