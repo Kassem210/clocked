@@ -16,12 +16,16 @@ function cairo(t) {
 // Quiz times the admin set for specific days ({ "2026-12-01": "20:30" }), loaded from the database.
 let OVR = {};
 export const setOverrides = o => { OVR = o || {}; };
+// Launch day ("2026-12-10"), set by an admin when the waitlist is full. Until then the game counts days from GAME.launch, for admin testing.
+let LAUNCH = null;
+export const setLaunch = d => { LAUNCH = typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; };
+export const launched = () => !!LAUNCH;
 
 // Everything about one day's drop, computed the same way on every phone.
 export function dayInfo(t = Date.now()) {
   const c = cairo(t);
   const key = `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
-  const [ly, lm, ld] = GAME.launch;
+  const [ly, lm, ld] = LAUNCH ? LAUNCH.split("-").map(Number) : GAME.launch;
   const num = Math.round((Date.UTC(c.y, c.m - 1, c.d) - Date.UTC(ly, lm - 1, ld)) / 864e5) + 1;
   const fixed = OVR[key];
   const mins = typeof fixed === "string" && /^\d{2}:\d{2}$/.test(fixed) ? +fixed.slice(0, 2) * 60 + +fixed.slice(3)
