@@ -2,7 +2,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, writeBatch, updateDoc, increment, serverTimestamp, onSnapshot, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
-import { firebaseConfig, vapidKey, GAME, API, ADMIN } from "./config.js";
+import { firebaseConfig, vapidKey, GAME, API } from "./config.js";
+import * as CONFIG from "./config.js";
+const ADMINS = CONFIG.ADMINS || [CONFIG.ADMIN];
 import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS, setOverrides } from "./game.js";
 import { createGlobe, countryNames } from "./globe.js";
 
@@ -852,7 +854,7 @@ function back() { if (S.view.length) animateTo("pop", -1, () => { S.view.pop(); 
 const backBtn = () => `<button class="backbtn" id="bk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button>`;
 async function userPage(v) {
   if (v.settings) return settingsPage();
-  if (v.admin && S.uid === ADMIN) return adminPage(v);
+  if (v.admin && ADMINS.includes(S.uid)) return adminPage(v);
   if (v.pick === "uni") return uniPicker();
   if (v.pick === "school") return schoolPicker();
   if (v.uni) return uniPage(v);
@@ -1085,7 +1087,7 @@ async function adminPage(v) {
   const dayName = (D, k) => k === 0 ? "Today" : k === 1 ? "Tomorrow" : DAYNAMES[new Date(D.drop).getUTCDay()] + " " + D.key.slice(8) + "/" + D.key.slice(5, 7);
   $("#adm").innerHTML = `<div class="nums"><div><b>${stats?.users ?? users.length}</b><span>Players</span></div><div><b>${today}</b><span>Last 24 h</span></div><div><b>${days[0].num >= 1 ? days[0].num : 0}</b><span>Day</span></div></div>
     <h2>Quiz times</h2><p class="sub">Tap a day to set its time (Cairo, 15:00\u201321:55). Unset days are random.</p>
-    <ul class="list" id="times">${days.map((D, k) => `<li class="tap" data-k="${k}"><div class="who"><b>${dayName(D, k)}</b><span>${sched[D.key] ? "Set by you" : "Random"}${k === 0 && Date.now() >= D.drop ? " \u00b7 already opened" : ""}</span></div><div class="val">${clock(D.drop)}</div></li>`).join("")}</ul>
+    <ul class="list" id="times">${days.map((D, k) => `<li class="tap" data-k="${k}"><div class="who"><b>${dayName(D, k)}</b><span>${sched[D.key] ? "Set by an admin" : "Random"}${k === 0 && Date.now() >= D.drop ? " \u00b7 already opened" : ""}</span></div><div class="val">${clock(D.drop)}</div></li>`).join("")}</ul>
     <h2>New players</h2>
     <ul class="list">${users.map(p => `<li data-u="${esc(p.uid)}">${avatar(p)}<div class="who"><b>${esc(p.name)}${og(p)}</b><span>@${esc(p.username)}${p.country ? " \u00b7 " + esc(p.country) : ""}${ms(p) ? " \u00b7 " + ago(ms(p)) : ""}</span></div><div class="val">${(p.points || 0).toLocaleString("en")}<small>points</small></div></li>`).join("") || `<p class="sub">No players yet</p>`}</ul>`;
   linkRows($("#adm"));
@@ -1179,7 +1181,7 @@ function settingsPage() {
   <p class="sub">Your school is only shown to you.</p>
   <h2>Notifications</h2><div id="pushSlot"></div>
   <h2>Scoring</h2><ul class="list plain"><li><div class="who"><b>Correct answer</b></div><div class="val">10</div></li><li><div class="who"><b>On time</b></div><div class="val">20</div></li><li><div class="who"><b>Perfect ${NQ}/${NQ}</b></div><div class="val">50</div></li></ul>
-  ${S.uid === ADMIN ? `<h2>Admin</h2><button class="row-btn edu-row" id="adm"><span class="lbl">Admin dashboard</span><span class="v">Open</span></button>` : ""}
+  ${ADMINS.includes(S.uid) ? `<h2>Admin</h2><button class="row-btn edu-row" id="adm"><span class="lbl">Admin dashboard</span><span class="v">Open</span></button>` : ""}
   <button class="btn line danger" id="out">Sign out</button><p class="err" id="e"></p>`;
   $("#bk").onclick = back;
   if ($("#adm")) $("#adm").onclick = () => push({ admin: true });
