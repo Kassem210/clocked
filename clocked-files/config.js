@@ -25,5 +25,5 @@ export const GAME = {
 // The Cloudflare Worker that hands out the daily questions and grades the answers.
 export const API = "https://clocked.aly-kassem210.workers.dev";
 
-// The admin account (Aly). Sees the admin dashboard, gets new-player alerts and can set quiz times.
-export const ADMIN = "hKCGzhcrEDN9hrLy0ufGVzigmlk1";
+// The admin accounts (Aly and Youssef). They see the admin dashboard, get new-player alerts and can set quiz times.
+export const ADMINS = ["hKCGzhcrEDN9hrLy0ufGVzigmlk1", "vkhr65GO6TOssb8j0azdo47BAAE3"];
