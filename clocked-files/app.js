@@ -173,7 +173,12 @@ async function nativeSignIn(provider) {
     const r = await fa.signInWithApple({ skipNativeAuth: true });
     return signInWithCredential(auth, new OAuthProvider("apple.com").credential({ idToken: r.credential.idToken, rawNonce: r.credential.nonce }));
   }
-  const r = await fa.signInWithGoogle({ skipNativeAuth: true });
+  const st = m => { const e = document.querySelector("#e"); if (e) e.textContent = m; console.log("sign-in:", m); };
+  st("Opening Google…");
+  const t = setTimeout(() => st("Still waiting for Google (no answer from the iPhone)."), 15000);
+  let r;
+  try { r = await fa.signInWithGoogle({ skipNativeAuth: true }); } finally { clearTimeout(t); }
+  st("Signing in…");
   return signInWithCredential(auth, GoogleAuthProvider.credential(r.credential.idToken, r.credential.accessToken));
 }
 const doSignOut = () => { if (NATIVE) FA()?.signOut().catch(() => {}); return signOut(auth); };
