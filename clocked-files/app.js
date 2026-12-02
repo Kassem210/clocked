@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, getDocs, writeBatch, updateDoc, increment, serverTimestamp, onSnapshot, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import { firebaseConfig, vapidKey, GAME, API } from "./config.js";
@@ -9,7 +9,9 @@ import { dayInfo, clock, fmt, practiceSet, tierFor, TIERS, setOverrides, setLaun
 import { createGlobe, countryNames } from "./globe.js";
 
 const fb = initializeApp(firebaseConfig);
-const auth = getAuth(fb);
+// Inside the iPhone app (Capacitor) the web sign-in pop-ups don't work, so auth starts without them.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const auth = NATIVE ? initializeAuth(fb, { persistence: indexedDBLocalPersistence }) : getAuth(fb);
 const db = getFirestore(fb);
 
 const $ = s => document.querySelector(s);
@@ -153,7 +155,7 @@ async function pushBlock(el, offText) {
 }
 
 /* ---------- auth and boot ---------- */
-getRedirectResult(auth).catch(() => {});
+if (!NATIVE) getRedirectResult(auth).catch(() => {});
 { const ref = new URLSearchParams(location.search).get("ref"); if (ref && /^[a-z0-9_]{3,20}$/i.test(ref)) { local.set("clocked-ref", ref.toLowerCase()); history.replaceState(null, "", location.pathname); } }
 /* Waitlist: until an admin launches Clocked, everyone except the admins sees the coming-soon page. */
 const gated = () => !launched() && !ADMINS.includes(S.uid);
@@ -219,6 +221,7 @@ function signIn() {
   mountGlobe($("#gl"), g => g.showWorld());
   if (soon) fillCount(app);
   $("#g").onclick = async () => {
+    if (NATIVE) { $("#e").textContent = "Sign-in inside the iPhone app is coming in the next update."; return; }
     const p = new GoogleAuthProvider();
     try { await signInWithPopup(auth, p); }
     catch (err) { if (/popup/.test(err.code || "")) signInWithRedirect(auth, p); else $("#e").textContent = "Sign-in failed. Please try again."; }
