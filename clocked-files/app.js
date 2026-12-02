@@ -79,7 +79,7 @@ async function claimNumber() {
   } catch (e) {}
   claiming = false;
 }
-function shrink(file, size, square) {
+function shrink(file, size, square, mirror) {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => {
@@ -87,7 +87,10 @@ function shrink(file, size, square) {
       let sx = 0, sy = 0, sw = img.width, sh = img.height;
       if (square) { const m = Math.min(sw, sh); sx = (sw - m) / 2; sy = (sh - m) / 2; sw = sh = m; c.width = c.height = size; }
       else { const s = Math.min(1, size / Math.max(sw, sh)); c.width = Math.round(sw * s); c.height = Math.round(sh * s); }
-      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const x = c.getContext("2d");
+      // Front-camera photos come out flipped compared with the preview; mirror them back.
+      if (mirror) { x.translate(c.width, 0); x.scale(-1, 1); }
+      x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
       URL.revokeObjectURL(img.src);
       res(c.toDataURL("image/jpeg", 0.72));
     };
@@ -651,7 +654,7 @@ function selfie(r, D) {
   };
   $("#snap").onclick = async () => {
     const f = await pickFile($("#cam")); if (!f) return;
-    const shot = await shrink(f, 720, false);
+    const shot = await shrink(f, 720, false, true);
     if (!D) { S.busy = false; return showCard(r, shot, null); }
     try { await updateDoc(doc(db, "days", D.key, "plays", S.uid), { selfie: shot }); S.busy = false; render(); }
     catch (err) { $("#e").textContent = "Couldn’t upload the photo. Please try again."; }
