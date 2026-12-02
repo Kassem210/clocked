@@ -157,7 +157,15 @@ async function pushBlock(el, offText) {
 /* ---------- auth and boot ---------- */
 if (!NATIVE) getRedirectResult(auth).catch(() => {});
 /* Sign-in inside the iPhone app: the native Google / Apple sheet gives a token, which signs in Firebase here. */
-const FA = () => window.Capacitor?.Plugins?.FirebaseAuthentication;
+let FA_ = null;
+const FA = () => {
+  if (FA_) return FA_;
+  const C = window.Capacitor; if (!C) return null;
+  if (C.Plugins?.FirebaseAuthentication) FA_ = C.Plugins.FirebaseAuthentication;
+  else if (C.registerPlugin) FA_ = C.registerPlugin("FirebaseAuthentication");
+  else if (C.nativePromise) FA_ = new Proxy({}, { get: (_, m) => m === "then" ? undefined : (o = {}) => C.nativePromise("FirebaseAuthentication", m, o) });
+  return FA_;
+};
 const APPLE_SIGNIN = NATIVE && !!CONFIG.APPLE_SIGNIN;
 async function nativeSignIn(provider) {
   const fa = FA(); if (!fa) throw new Error("plugin");
@@ -234,7 +242,7 @@ function signIn() {
   if ($("#ap")) $("#ap").onclick = async () => {
     $("#e").textContent = "";
     try { await nativeSignIn("apple"); }
-    catch (err) { if (!/cancel/i.test(String(err?.message || err))) $("#e").textContent = "Sign-in failed. Please try again."; }
+    catch (err) { console.error("sign-in", err?.code, err?.message || err); if (!/cancel/i.test(String(err?.message || err))) $("#e").textContent = "Sign-in failed. Please try again." + (err?.code ? ` (${err.code})` : ""); }
   };
   mountGlobe($("#gl"), g => g.showWorld());
   if (soon) fillCount(app);
@@ -242,7 +250,7 @@ function signIn() {
     if (NATIVE) {
       $("#e").textContent = "";
       try { await nativeSignIn("google"); }
-      catch (err) { if (!/cancel/i.test(String(err?.message || err))) $("#e").textContent = "Sign-in failed. Please try again."; }
+      catch (err) { console.error("sign-in", err?.code, err?.message || err); if (!/cancel/i.test(String(err?.message || err))) $("#e").textContent = "Sign-in failed. Please try again." + (err?.code ? ` (${err.code})` : ""); }
       return;
     }
     const p = new GoogleAuthProvider();
